@@ -1,7 +1,7 @@
 {
   "name": "kbo-gm-2",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "KBO GM 2.0 - 한국 프로야구 구단 운영 시뮬레이션",
   "type": "module",
   "scripts": {
@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "calibrate": "node scripts/calibrate.js"
+    "calibrate": "node scripts/calibrate.js",
+    "balance": "node scripts/balance.js"
   },
   "devDependencies": {
     "fake-indexeddb": "^6.2.9",

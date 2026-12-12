@@ -7,6 +7,7 @@ import { store, advance, advanceToEnd, nextSeason } from './store.js';
 import { fmt3, fmt2, avg, era, ops } from '../core/stats.js';
 import { emptyBatStats, emptyPitStats } from '../engines/player.js';
 import { addInto } from '../core/stats.js';
+import { daysLeft } from '../engines/injury.js';
 
 function controls(s) {
   if (s.phase === 'regular') {
@@ -106,7 +107,7 @@ export function render(s) {
   <div class="grid2">
     <div class="card"><h3>리그 순위</h3>${miniStandings(s, t)}</div>
     <div class="card"><h3>뉴스</h3><ul class="list news">${news.map(n => `<li><small class="muted">${esc(n.date ? dateLabel(n.date) : '')}</small> ${esc(n.text)}</li>`).join('') || '<li class="muted">소식 없음</li>'}</ul>
-      ${injured.length ? `<h4>부상자</h4><ul class="list">${injured.map(p => `<li>${playerLink(p)} · ${esc(p.injury.name)} (${p.injury.days}일)</li>`).join('')}</ul>` : ''}
+      ${injured.length ? `<h4>부상자</h4><ul class="list">${injured.map(p => `<li>${playerLink(p)} · ${esc(p.injury.name)} (${esc(p.injury.phase || "치료")}, ${daysLeft(p.injury)}일)</li>`).join('')}</ul>` : ''}
     </div>
   </div>`;
 }

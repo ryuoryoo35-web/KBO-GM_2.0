@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { createNewGame } from '../src/core/game-state.js';
+import { createNewGame, SAVE_VERSION } from '../src/core/game-state.js';
 import { simDay } from '../src/core/season.js';
 import { saveGame, loadGame, listSlots, listBackups, deleteSlot, exportState, importState, openDb, checksum, restoreBackup } from '../src/storage/save.js';
 import { migrate, validateState } from '../src/storage/migration.js';
@@ -65,7 +65,7 @@ describe('저장 시스템 (IndexedDB)', () => {
     const s = createNewGame({ seed: 6 });
     const old = { ...s }; delete old.version; delete old.settings;
     const m = migrate(old);
-    expect(m.version).toBe(1);
+    expect(m.version).toBe(SAVE_VERSION);
     expect(m.settings.autosave).toBe(true);
     expect(validateState(m)).toEqual([]);
     expect(() => migrate({ ...s, version: 999 })).toThrow();

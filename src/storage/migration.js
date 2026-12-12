@@ -1,10 +1,25 @@
 // 세이브 데이터 버전 관리. 저장 형식이 바뀌면 SAVE_VERSION 을 올리고 아래에 변환 함수를 추가한다.
 import { SAVE_VERSION } from '../core/game-state.js';
+import { upgradePlayerToV2 } from '../engines/player.js';
+import { buildDepth } from '../engines/ai.js';
 
 /** MIGRATIONS[n] : 버전 n → n+1 변환 */
 export const MIGRATIONS = {
   // 0: 버전 정보가 없던 초기 개발 세이브 → 1
-  0: s => ({ ...s, version: 1, settings: s.settings || { autosave: true }, history: s.history || { seasons: [], retired: [] } })
+  0: s => ({ ...s, version: 1, settings: s.settings || { autosave: true }, history: s.history || { seasons: [], retired: [] } }),
+  // 1 → 2: 선수 데이터 확장(좌우 상대 능력, 구종별 구속·위력·제구·구사율, 견제·주자 억제, 보직 적성, 병살 처리, 성장 유형, 부상 이력),
+  //        구단 코치 능력, 누적 날짜(dayNo)
+  1: s => {
+    for (const p of Object.values(s.players || {})) {
+      upgradePlayerToV2(p);
+      if (p.injury) { p.injury.part = p.injury.part || '근육'; p.injury.phase = p.injury.phase || '치료'; }
+    }
+    for (const t of s.teams || []) {
+      if (!t.coaches) t.coaches = { hitting: 50, pitching: 50, fielding: 50, development: 50 };
+      t.depth = buildDepth(t, s.players); // 1·2군 배정은 유지하고 보직(로테이션·필승조·마무리)만 새 적성 기준으로 재구성
+    }
+    return { ...s, version: 2, dayNo: s.dayNo ?? (s.dayIndex || 0) };
+  }
 };
 
 export function migrate(data) {

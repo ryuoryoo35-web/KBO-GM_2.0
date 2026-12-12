@@ -1,13 +1,13 @@
 // 시즌 진행: 일정 생성, 하루 경기 진행, 기록 누적, 순위, 포스트시즌, 시상, 다음 시즌 전환
-import { createRng } from './rng.js';
+import { createRng, clamp } from './rng.js';
 import { assignDates, monthOf } from './calendar.js';
 import { simulateGame, makeWeather } from '../engines/match.js';
 import { gamePlan, pickStarter, autoAssignSquads, buildDepth } from '../engines/ai.js';
 import { emptyBatStats, emptyPitStats, generatePlayer, calcOvr } from '../engines/player.js';
-import { rollInjury, healDay } from '../engines/injury.js';
+import { rollInjury, healDay, applyInjury, daysLeft } from '../engines/injury.js';
 import { developPlayer, shouldRetire } from '../engines/development.js';
 import { getStadium } from '../data/stadiums.js';
-import { addInto, avg, obp, slg, ops, era, winPct } from './stats.js';
+import { addInto, avg, obp, slg, ops, era, whip, winPct } from './stats.js';
 
 export const SEASON_GAMES = 144;
 const findTeam = (state, id) => state.teams.find(t => t.id === id);
@@ -80,9 +80,11 @@ export function applyBoxToStats(state, box, statsTarget = state.seasonStats) {
   }
 }
 
-function applyTeamResult(team, rs, ra) {
+function applyTeamResult(team, side, oppRuns) {
   const r = team.record;
+  const rs = side.runs, ra = oppRuns;
   r.rs += rs; r.ra += ra;
+  r.h = (r.h || 0) + side.hits; r.e = (r.e || 0) + side.errors; r.lob = (r.lob || 0) + side.lob;
   const res = rs > ra ? 'W' : rs < ra ? 'L' : 'T';
   if (res === 'W') { r.w += 1; r.streak = r.streak > 0 ? r.streak + 1 : 1; }
   else if (res === 'L') { r.l += 1; r.streak = r.streak < 0 ? r.streak - 1 : -1; }
@@ -90,36 +92,62 @@ function applyTeamResult(team, rs, ra) {
   r.last10 = [res, ...r.last10].slice(0, 10);
 }
 
-/** 경기 후 투수 피로·부상 */
+/** 경기 후: 투수 등판 이력·피로, 야수 피로, 부상 판정 */
 function postGame(state, box, rng, date) {
+  const dayNo = state.dayNo || 0;
   for (const side of [box.home, box.away]) {
     const team = findTeam(state, side.teamId);
     let rosterChanged = false;
+    const hurt = (p, ctx) => {
+      const inj = rollInjury(rng, p, { ...ctx, dayNo });
+      if (!inj) return;
+      applyInjury(p, inj, { year: state.year, dayNo, date });
+      rosterChanged = true;
+      news(state, date, `[${team.short}] ${p.name}, ${inj.name}으로 약 ${inj.days}일 결장 예상`, team.id);
+    };
     for (const pl of side.pitchers) {
       const p = state.players[pl.id];
+      p.usage = [...(p.usage || []), { d: dayNo, n: pl.pitches, gs: !!pl.gs }].slice(-10);
       p.fatigue = Math.min(100, (p.fatigue || 0) + (pl.gs ? pl.pitches * 0.6 : 8 + pl.pitches * 0.5));
-      const inj = rollInjury(rng, p, pl.gs ? 2.5 : 1);
-      if (inj) { p.injury = inj; rosterChanged = true; news(state, date, `[${team.short}] ${p.name}, ${inj.name}으로 약 ${inj.days}일 결장 예상`, team.id); }
+      hurt(p, { workload: pl.gs ? 2.5 : 1, pitches: pl.pitches });
     }
     for (const b of side.batters) {
       const p = state.players[b.id];
-      const inj = rollInjury(rng, p, 1);
-      if (inj) { p.injury = inj; rosterChanged = true; news(state, date, `[${team.short}] ${p.name}, ${inj.name}으로 약 ${inj.days}일 결장 예상`, team.id); }
+      p.recentGames = [...(p.recentGames || []), dayNo].slice(-7);
+      p.fatigue = Math.min(100, (p.fatigue || 0) + (b.pos === 'C' ? 13 : b.pos === 'DH' ? 3 : 6));
+      hurt(p, { workload: b.pos === 'C' ? 1.2 : 1, gamesLast7: p.recentGames.filter(d => dayNo - d < 7).length });
     }
     if (rosterChanged) autoAssignSquads(team, state.players);
   }
 }
 
-function dailyRecovery(state) {
-  let healed = [];
+/** 하루 경과: 피로 회복, 컨디션 변화, 재활 진행 */
+function dailyRecovery(state, rng) {
+  const healed = [];
+  const dayNo = state.dayNo || 0;
   for (const p of Object.values(state.players)) {
     if (p.retired) continue;
-    if (p.isPitcher && p.fatigue) p.fatigue = Math.max(0, p.fatigue - (p.pos === 'SP' ? 9 + (p.pitch.stamina - 50) * 0.04 : 11));
-    if (healDay(p)) healed.push(p);
+    const rec = ((p.recovery ?? 55) - 55) * 0.05;
+    if (p.isPitcher && p.fatigue) p.fatigue = Math.max(0, p.fatigue - (p.pos === 'SP' ? 9 + (p.pitch.stamina - 50) * 0.04 : 11) - rec);
+    else if (p.fatigue) p.fatigue = Math.max(0, p.fatigue - 7 - rec);
+    if (rng) p.condition = Math.round(clamp((p.condition ?? 100) + rng.normal(0, 2.5) + (100 - (p.condition ?? 100)) * 0.2, 80, 112));
+    if (p.injury) p.seasonInjDays = (p.seasonInjDays || 0) + 1;
+    if (healDay(p, dayNo)) healed.push(p);
   }
-  // 복귀 선수가 있으면 해당 팀 1군 재구성
   const teams = new Set(healed.map(p => p.teamId));
   for (const id of teams) { const t = findTeam(state, id); if (t) autoAssignSquads(t, state.players); }
+  state.dayNo = dayNo + 1;
+}
+
+/** 경기 중요도 0~1: 포스트시즌 1, 시즌 막판 5위 경쟁 0.5 */
+export function gameImportance(state, game) {
+  if (state.phase === 'postseason') return 1;
+  const left = state.schedule.length - state.dayIndex;
+  if (left > 20) return 0;
+  const st = standings(state);
+  const fifth = st[4];
+  const near = id => { const r = st.find(x => x.team.id === id); return Math.abs(((r.w - fifth.w) - (r.l - fifth.l)) / 2) <= 2; };
+  return near(game.home) || near(game.away) ? 0.5 : 0.2;
 }
 
 export function news(state, date, text, teamId = null) {
@@ -128,14 +156,15 @@ export function news(state, date, text, teamId = null) {
 }
 
 /** 한 경기 진행 (정규시즌·포스트시즌 공용) */
-export function playGame(state, game, rng, { date, maxInnings = 11, keepLog = false } = {}) {
+export function playGame(state, game, rng, { date, maxInnings = 11, keepLog = false, trace = keepLog } = {}) {
   const home = findTeam(state, game.home), away = findTeam(state, game.away);
-  const spH = pickStarter(home, state.players), spA = pickStarter(away, state.players);
-  const planH = gamePlan(home, state.players, spH, state.players[spA]?.throws);
-  const planA = gamePlan(away, state.players, spA, state.players[spH]?.throws);
+  const dayNo = state.dayNo || 0;
+  const spH = pickStarter(home, state.players, dayNo), spA = pickStarter(away, state.players, dayNo);
+  const planH = gamePlan(home, state.players, spH, state.players[spA]?.throws, dayNo);
+  const planA = gamePlan(away, state.players, spA, state.players[spH]?.throws, dayNo);
   const stadium = getStadium(home.stadium);
   const weather = makeWeather(rng, stadium, monthOf(date));
-  const box = simulateGame({ home: planH, away: planA, players: state.players, rng, stadium, weather, maxInnings, log: keepLog });
+  const box = simulateGame({ home: planH, away: planA, players: state.players, rng, stadium, weather, maxInnings, log: keepLog, trace, importance: gameImportance(state, game) });
   box.id = game.id; box.date = date; box.stadium = stadium.name;
   return box;
 }
@@ -163,18 +192,18 @@ export function simDay(state) {
     const keepLog = g.home === state.userTeamId || g.away === state.userTeamId;
     const box = playGame(state, g, rng, { date: day.date, keepLog });
     applyBoxToStats(state, box);
-    applyTeamResult(findTeam(state, g.home), box.home.runs, box.away.runs);
-    applyTeamResult(findTeam(state, g.away), box.away.runs, box.home.runs);
+    applyTeamResult(findTeam(state, g.home), box.home, box.away.runs);
+    applyTeamResult(findTeam(state, g.away), box.away, box.home.runs);
     postGame(state, box, rng, day.date);
     g.played = true;
     const sum = gameSummary(box); delete sum._p;
     state.results[g.id] = sum;
-    if (!keepLog) box.log = [];
+    if (!keepLog) { box.log = []; delete box.pas; }
     state.boxes[g.id] = box;
     results.push(sum);
   }
   pruneLogs(state);
-  dailyRecovery(state);
+  dailyRecovery(state, rng);
   state.dayIndex += 1;
   state.rngState = rng.state;
   if (state.dayIndex >= state.schedule.length) endRegularSeason(state);
@@ -184,7 +213,7 @@ export function simDay(state) {
 function pruneLogs(state) {
   // 중계 로그는 내 팀 최근 30경기만 보관 (저장 용량 관리)
   const mine = Object.values(state.boxes).filter(b => b.log && b.log.length).sort((a, b) => (a.date < b.date ? 1 : -1));
-  for (const b of mine.slice(30)) b.log = [];
+  for (const b of mine.slice(30)) { b.log = []; delete b.pas; }
 }
 
 // ---------------- 순위 ----------------
@@ -234,7 +263,7 @@ export function simPostseasonGame(state) {
   const box = playGame(state, game, rng, { date, maxInnings: 15, keepLog });
   box.postseason = s.name; box.gameNo = n + 1;
   postGame(state, box, rng, date);
-  dailyRecovery(state);
+  dailyRecovery(state, rng);
   state.boxes[game.id] = box;
   const winner = box.home.runs > box.away.runs ? game.home : box.home.runs < box.away.runs ? game.away : null;
   if (winner === s.high) s.highWins += 1; else if (winner === s.low) s.lowWins += 1;
@@ -363,15 +392,20 @@ export function startNextSeason(state) {
   rng.state = state.rngState || state.seed;
   const teamG = SEASON_GAMES;
   const used = new Set(Object.values(state.players).map(p => p.name));
+  // 드래프트(5단계 예정) 전까지의 임시 전력 평준화: 직전 시즌 하위 팀일수록 신인 기량 보정이 크다 (1위 -0.5 ~ 10위 +3)
+  const order = state.teams.slice().sort((a, b) => winPct(b.record.w, b.record.l) - winPct(a.record.w, a.record.l)).map(t => t.id);
+  const rookieQuality = id => -0.5 + (order.indexOf(id) / Math.max(1, order.length - 1)) * 3.5;
   for (const team of state.teams) {
     const retiredNow = [];
     for (const id of team.roster) {
       const p = state.players[id];
       const s = state.seasonStats[id];
       const playing = s ? Math.min(1, p.isPitcher ? s.pit.outs / (teamG * 3 * (p.pos === 'SP' ? 1 : 0.45)) : s.bat.pa / (teamG * 3.6)) : 0;
-      developPlayer(rng, p, playing);
+      p.lastDev = developPlayer(rng, p, { playing, coach: team.coaches, training: p.training || 'balanced', injuredDays: p.seasonInjDays || 0 });
+      p.lastDev.year = state.year;
+      p.seasonInjDays = 0; p.usage = []; p.recentGames = [];
       p.serviceYears += s && (s.bat.g + s.pit.g) > 0 ? 1 : 0;
-      p.injury = p.injury && p.injury.days > 100 ? { ...p.injury, days: p.injury.days - 100 } : null;
+      p.injury = p.injury && p.injury.days > 100 ? { ...p.injury, days: p.injury.days - 100, phase: '재활' } : null;
       p.fatigue = 0;
       if (shouldRetire(rng, p)) retiredNow.push(p);
     }
@@ -387,7 +421,7 @@ export function startNextSeason(state) {
       const roster = team.roster.map(id => state.players[id]);
       const pc = roster.filter(p => p.isPitcher).length;
       const pos = pc < 26 ? (roster.filter(p => p.pos === 'SP').length < 10 ? 'SP' : 'RP') : rng.pick(['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF']);
-      const p = generatePlayer(rng, { pos, age: rng.int(19, 23), quality: -2, used });
+      const p = generatePlayer(rng, { pos, age: rng.int(19, 23), quality: rookieQuality(team.id), used });
       p.teamId = team.id; p.rookieYear = state.year + 1; p.serviceYears = 0;
       state.players[p.id] = p;
       team.roster.push(p.id);
@@ -397,6 +431,7 @@ export function startNextSeason(state) {
     autoAssignSquads(team, state.players);
   }
   state.year += 1;
+  state.dayNo = (state.dayNo || 0) + 120; // 비시즌
   state.phase = 'regular';
   state.dayIndex = 0;
   state.seasonStats = {};
@@ -418,3 +453,26 @@ export function nextUserGame(state) {
 }
 
 export { calcOvr, buildDepth };
+
+/**
+ * 팀 시즌 기록: 선수별 시즌 기록(소속 팀 기준)을 합산하고 비율 기록을 계산.
+ * 잔루·실책·안타는 경기 결과에서 누적된 team.record 값을 사용.
+ */
+export function teamStats(state) {
+  const out = {};
+  for (const t of state.teams) out[t.id] = { teamId: t.id, bat: emptyBatStats(), pit: emptyPitStats() };
+  for (const s of Object.values(state.seasonStats)) {
+    const o = out[s.teamId];
+    if (!o) continue;
+    const { g: _g, ...b } = s.bat; addInto(o.bat, b);
+    const { g: _pg, ...p } = s.pit; addInto(o.pit, p);
+  }
+  for (const t of state.teams) {
+    const o = out[t.id], r = t.record;
+    Object.assign(o, {
+      g: r.w + r.l + r.t, runs: r.rs, ra: r.ra, lob: r.lob || 0, e: r.e || 0,
+      avg: avg(o.bat), obp: obp(o.bat), slg: slg(o.bat), ops: ops(o.bat), era: era(o.pit), whip: whip(o.pit)
+    });
+  }
+  return out;
+}

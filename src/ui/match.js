@@ -49,14 +49,35 @@ function lineScore(s, box) {
 function batterTable(s, side) {
   const rows = side.batters.map(l => [l.order, playerLink(s.players[l.id]), POS_KO[l.pos] || l.pos, l.pa, l.ab, l.r, l.h, l.d2, l.d3, l.hr, l.rbi, l.bb, l.so, l.sb, fmt3(avg(seasonOf(s, l.id)))]);
   const sum = k => side.batters.reduce((a, l) => a + l[k], 0);
-  rows.push(['', '<b>합계</b>', '', sum('pa'), sum('ab'), sum('r'), sum('h'), sum('d2'), sum('d3'), sum('hr'), sum('rbi'), sum('bb'), sum('so'), sum('sb'), '']);
+  rows.push(['', `<b>합계</b> <span class="muted small">잔루 ${side.lob ?? '-'}</span>`, '', sum('pa'), sum('ab'), sum('r'), sum('h'), sum('d2'), sum('d3'), sum('hr'), sum('rbi'), sum('bb'), sum('so'), sum('sb'), '']);
   return table(['#', '타자', '포지션', '타석', '타수', '득점', '안타', '2루타', '3루타', '홈런', '타점', '볼넷', '삼진', '도루', '시즌타율'], rows, 'num-tbl');
 }
 const seasonOf = (s, id) => s.seasonStats[id]?.bat || { ab: 0, h: 0 };
 
 function pitcherTable(s, side) {
-  return table(['투수', '결과', '이닝', '타자', '투구', '피안타', '실점', '자책', '볼넷', '삼진', '피홈런'],
-    side.pitchers.map(p => [playerLink(s.players[p.id]), [p.w && '승', p.l && '패', p.sv && '세', p.hld && '홀'].filter(Boolean).join(' '), ipString(p.outs), p.bf, p.pitches, p.h, p.r, p.er, p.bb, p.so, p.hr]), 'num-tbl');
+  return table(['투수', '결과', '이닝', '타자', '투구', '피안타', '실점', '자책', '볼넷', '삼진', '피홈런', '폭투'],
+    side.pitchers.map(p => [playerLink(s.players[p.id]), [p.w && '승', p.l && '패', p.sv && '세', p.hld && '홀', p.bs && '블론'].filter(Boolean).join(' '), ipString(p.outs), p.bf, p.pitches, p.h, p.r, p.er, p.bb, p.so, p.hr, p.wp || 0]), 'num-tbl');
+}
+
+const RES_KO = { kl: '루킹 삼진', ks: '헛스윙 삼진', bb: '볼넷', ibb: '고의4구', hbp: '사구', sh: '희생번트', sf: '희생플라이', fc: '야수선택', '1b': '안타', '2b': '2루타', '3b': '3루타', hr: '홈런', roe: '실책 출루', gidp: '병살타', go: '땅볼 아웃', fo: '뜬공 아웃', lo: '직선타 아웃', po: '내야 뜬공', interrupted: '타석 중 이닝 종료' };
+const MID_KO = { SB: '도루', CS: '도루사', PK: '견제사', WP: '폭투', PB: '포일', OOB: '주루사' };
+const BB_KO = { gb: '땅볼', ld: '라인드라이브', fb: '뜬공', pu: '팝플라이' };
+const basesTxt = b => { const on = [0, 1, 2].filter(i => b[i]).map(i => i + 1); return on.length === 3 ? '만루' : on.length ? on.join('·') + '루' : '-'; };
+
+/** 타석별 기록 (투구 순서·타구 속도·발사각·비거리) — 내 팀 경기만 저장 */
+function paLog(s, box) {
+  if (!box.pas || !box.pas.length) return '';
+  const name = id => esc(s.players[id]?.name || '?');
+  const rows = box.pas.map(pa => [
+    `${pa.inn}${pa.top ? '초' : '말'}`, name(pa.bat), name(pa.pit), `${pa.outs}아웃 ${basesTxt(pa.bases)}`,
+    `<code>${esc(pa.seq || '')}</code>`,
+    esc(RES_KO[pa.res] || pa.res) + ((pa.mid || []).length ? ` <span class="muted small">(${pa.mid.map(m => MID_KO[m.type] || m.type).join(', ')})</span>` : ''),
+    pa.bb ? `${BB_KO[pa.bb.type] || pa.bb.type} ${pa.bb.ev}km/h · ${pa.bb.la}° · ${pa.bb.dist ? pa.bb.dist + 'm' : '-'}` : '',
+    `${pa.after.score[0]}:${pa.after.score[1]}`
+  ]);
+  return `<section class="card"><h3>타석별 기록</h3>
+    <p class="muted small">투구: B 볼 · C 루킹 스트라이크 · S 헛스윙 · F 파울 · X 인플레이 · H 사구. 타구 정보는 타구 속도 · 발사각 · 비거리.</p>
+    <details><summary>${box.pas.length}타석 펼치기</summary>${table(['이닝', '타자', '투수', '상황', '투구', '결과', '타구', '점수'], rows, 'num-tbl')}</details></section>`;
 }
 
 function gameView(s, params) {
@@ -74,6 +95,7 @@ function gameView(s, params) {
       <div id="scoreboard" class="scoreboard"></div>
       <ol id="pbp" class="pbp">${box.log.map(e => `<li>${pbpLine(e)}</li>`).join('')}</ol>
       <p class="muted small">경기 중 작전 지시(대타·번트·투수 교체 직접 지휘)는 6단계(감독·전술)에서 추가됩니다.</p></section>` : ''}
+  ${paLog(s, box)}
   <div class="grid2">
     <section class="card"><h3>${teamChip(away)} 타자</h3>${batterTable(s, box.away)}<h3>${teamChip(away)} 투수</h3>${pitcherTable(s, box.away)}</section>
     <section class="card"><h3>${teamChip(home)} 타자</h3>${batterTable(s, box.home)}<h3>${teamChip(home)} 투수</h3>${pitcherTable(s, box.home)}</section>

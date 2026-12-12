@@ -1,11 +1,13 @@
 // 로스터(1군·2군·부상자)와 선수 상세
 import { esc, teamChip, playerLink, bar, r, table, money } from './dom.js';
 import { userTeam, getTeam } from '../core/game-state.js';
-import { POS_KO, defenseAt, FIELD_POSITIONS } from '../engines/player.js';
+import { POS_KO, defenseAt, FIELD_POSITIONS, PITCH_KO, BAT_DIRECTIONS, growthStage } from '../engines/player.js';
+import { daysLeft } from '../engines/injury.js';
 import { pitchLimit } from '../engines/match.js';
 import { avg, obp, slg, ops, era, whip, ipString, fmt3, fmt2 } from '../core/stats.js';
 
 const st = (s, id) => s.seasonStats[id];
+const injTxt = inj => `${esc(inj.name)} · ${esc(inj.phase || '치료')} · ${daysLeft(inj)}일`;
 const hand = p => `${p.throws === 'L' ? '좌' : '우'}투${p.bats === 'L' ? '좌' : p.bats === 'S' ? '양' : '우'}타`;
 
 function roleOf(t, p) {
@@ -23,7 +25,7 @@ function hitterRows(s, t, list) {
     const x = st(s, p.id)?.bat;
     return [playerLink(p, p.foreign ? ' <small class="tag">외</small>' : ''), esc(roleOf(t, p)), p.age, hand(p), r(p.ovr), r(p.potential),
       r(p.bat.contact), r(p.bat.power), r(p.bat.eye), r(p.bat.speed), r(defenseAt(p, p.pos)),
-      x ? x.g : 0, x ? fmt3(avg(x)) : '-', x ? x.hr : 0, x ? x.rbi : 0, x ? fmt3(ops(x)) : '-', p.injury ? `<span class="neg">${esc(p.injury.name)} ${p.injury.days}일</span>` : ''];
+      x ? x.g : 0, x ? fmt3(avg(x)) : '-', x ? x.hr : 0, x ? x.rbi : 0, x ? fmt3(ops(x)) : '-', p.injury ? `<span class="neg">${injTxt(p.injury)}</span>` : ''];
   });
 }
 function pitcherRows(s, t, list) {
@@ -31,7 +33,7 @@ function pitcherRows(s, t, list) {
     const x = st(s, p.id)?.pit;
     return [playerLink(p, p.foreign ? ' <small class="tag">외</small>' : ''), esc(roleOf(t, p)), p.age, hand(p), r(p.ovr), r(p.potential),
       `${p.pitch.velocity}`, r(p.pitch.stuff), r(p.pitch.control), r(p.pitch.stamina), `<span class="${p.fatigue > 40 ? 'neg' : ''}">${Math.round(p.fatigue || 0)}</span>`,
-      x ? x.g : 0, x ? `${x.w}-${x.l}` : '-', x ? `${x.sv}/${x.hld}` : '-', x ? ipString(x.outs) : '-', x ? fmt2(era(x)) : '-', p.injury ? `<span class="neg">${esc(p.injury.name)} ${p.injury.days}일</span>` : ''];
+      x ? x.g : 0, x ? `${x.w}-${x.l}` : '-', x ? `${x.sv}/${x.hld}` : '-', x ? ipString(x.outs) : '-', x ? fmt2(era(x)) : '-', p.injury ? `<span class="neg">${injTxt(p.injury)}</span>` : ''];
   });
 }
 const H_HEAD = ['이름', '포지션', '나이', '투타', 'OVR', '잠재', '컨택', '파워', '선구', '주력', '수비', '경기', '타율', '홈런', '타점', 'OPS', '상태'];
@@ -79,30 +81,41 @@ function playerView(s, params) {
   const ratingBlock = (title, items) => `<div class="rblock"><h4>${title}</h4>${items.map(([k, v]) => `<div class="rrow"><span>${k}</span>${bar(v)}</div>`).join('')}</div>`;
   const blocks = [];
   if (p.isPitcher) {
-    blocks.push(ratingBlock('투구', [['구위', p.pitch.stuff], ['무브먼트', p.pitch.movement], ['제구', p.pitch.control], ['체력', p.pitch.stamina], ['위기관리', p.pitch.clutch]]));
-    blocks.push(ratingBlock('구종', p.pitch.pitches.map(x => [x.type, x.rating])));
-    blocks.push(ratingBlock('보직 적성', [['선발', p.pitch.starter], ['불펜', p.pitch.reliever]]));
+    const t2 = p.pitch;
+    blocks.push(ratingBlock('투구', [['구위', t2.stuff], ['무브먼트', t2.movement], ['제구', t2.control], ['체력', t2.stamina], ['위기관리', t2.clutch]]));
+    blocks.push(ratingBlock('상대·주자', [['좌타자 상대', t2.vsL], ['우타자 상대', t2.vsR], ['견제', t2.pickoff], ['주자 묶기', t2.hold]]));
+    blocks.push(ratingBlock('보직 적성', [['선발', t2.aptSP], ['중계', t2.aptRP], ['마무리', t2.aptCL]]));
   } else {
-    blocks.push(ratingBlock('타격', [['컨택', p.bat.contact], ['파워', p.bat.power], ['갭 파워', p.bat.gap], ['선구안', p.bat.eye], ['삼진 억제', p.bat.avoidK]]));
+    blocks.push(ratingBlock('타격', [['컨택', p.bat.contact], ['파워', p.bat.power], ['갭 파워', p.bat.gap], ['선구안', p.bat.eye], ['삼진 억제', p.bat.avoidK], ['좌투수 상대', p.bat.vsL], ['우투수 상대', p.bat.vsR]]));
     blocks.push(ratingBlock('주루', [['주력', p.bat.speed], ['도루', p.bat.steal], ['주루 센스', p.bat.baserun]]));
-    blocks.push(ratingBlock('수비', [['수비 범위', p.field.range], ['포구', p.field.glove], ['송구', p.field.arm], ...(p.pos === 'C' ? [['프레이밍', p.field.framing]] : [])]));
+    blocks.push(ratingBlock('수비', [['수비 범위', p.field.range], ['포구', p.field.glove], ['송구', p.field.arm], ...(['SS', '2B'].includes(p.pos) || p.field.positions.SS || p.field.positions['2B'] ? [['병살 처리', p.field.dpTurn]] : []), ...(p.pos === 'C' ? [['프레이밍', p.field.framing]] : [])]));
     blocks.push(ratingBlock('포지션 수비력', FIELD_POSITIONS.filter(x => p.field.positions[x]).map(x => [POS_KO[x], defenseAt(p, x)])));
   }
-  const splitTxt = p.isPitcher
-    ? (p.pitch.split > 2 ? '같은 손 타자에게 강함' : p.pitch.split < -2 ? '반대 손 타자에게 강함' : '좌우 편차 적음')
-    : (p.bat.split > 2 ? '반대 손 투수에게 특히 강함' : p.bat.split < -2 ? '좌우 편차 적음(같은 손 투수 상대 양호)' : '평균적 플래툰 편차');
+  const pitchTable = p.isPitcher
+    ? `<section class="card"><h3>구종</h3>${table(['구종', '구속(km/h)', '위력', '제구', '구사율'], p.pitch.pitches.map(x => [esc(x.name || PITCH_KO[x.type]), x.velo, r(x.power), r(x.control), `${Math.round(x.usage)}%`]), 'num-tbl')}</section>`
+    : '';
+  const dev = p.lastDev;
+  const devTxt = dev ? `${dev.year} 시즌 후 성장: OVR ${dev.before} → ${dev.after} (${dev.delta >= 0 ? '+' : ''}${dev.delta.toFixed(1)})` : '';
+  const injHist = (p.injuryHistory || []).slice(0, 8);
+  const subPos = (p.field.subPositions || []).filter(x => POS_KO[x]).map(x => POS_KO[x]).join(', ');
   return `<section class="card player-head" style="--c1:${esc(t?.colors[0] || '#333')};--c2:${esc(t?.colors[1] || '#666')}">
     <div><h2>${esc(p.name)} ${p.retired ? '<span class="tag">은퇴</span>' : ''}</h2>
       <p>${t ? teamChip(t, false) : ''} · ${esc(POS_KO[p.pos])} · ${p.age}세 · ${hand(p)} · ${esc(p.nationality)}${p.foreign ? ' (외국인)' : ''}</p>
       <p class="muted">성격: ${esc(p.personality)} · 1군 경력 ${p.serviceYears}년 · 연봉 ${money(p.salary)} · 부상 위험 ${p.injuryProne >= 65 ? '높음' : p.injuryProne <= 35 ? '낮음' : '보통'}</p>
-      ${p.isPitcher ? `<p class="muted">평균 구속 ${p.pitch.velocity}km/h · ${p.pitch.gbTend > 8 ? '땅볼형' : p.pitch.gbTend < -8 ? '뜬공형' : '균형형'} · 한계 투구수 약 ${pitchLimit(p, p.pos === 'SP')}구 · 피로도 ${Math.round(p.fatigue || 0)}</p>` : ''}
-      <p class="muted">${esc(splitTxt)}</p>
-      ${p.injury ? `<p class="neg">부상: ${esc(p.injury.name)} — 복귀까지 ${p.injury.days}일</p>` : ''}
+      <p class="muted">${p.heightCm}cm · ${p.weightKg}kg · 성장 단계: ${esc(growthStage(p.age))} · 컨디션 ${Math.round(p.condition ?? 100)} · 피로도 ${Math.round(p.fatigue || 0)} · 사기 ${Math.round(p.morale ?? 70)}</p>
+      ${p.isPitcher
+        ? `<p class="muted">직구 평균 ${p.pitch.velocity}km/h · ${p.pitch.gbTend > 8 ? '땅볼형' : p.pitch.gbTend < -8 ? '뜬공형' : '균형형'} · 한계 투구수 약 ${pitchLimit(p, p.pos === 'SP')}구</p>`
+        : `<p class="muted">타격 유형: ${esc(p.bat.style || '-')} · 타구 방향: ${esc(BAT_DIRECTIONS[p.bat.direction] || '-')}${subPos ? ` · 보조 포지션: ${esc(subPos)}` : ''}</p>`}
+      ${devTxt ? `<p class="muted">${esc(devTxt)}</p>` : ''}
+      ${p.injury ? `<p class="neg">부상: ${injTxt(p.injury)} 남음 (부위: ${esc(p.injury.part || '-')})</p>` : ''}
+      ${p.reinjury && (s.dayNo ?? 0) <= p.reinjury.until ? `<p class="neg small">복귀 직후 — ${esc(p.reinjury.part)} 재발 위험 기간</p>` : ''}
       ${(p.awards || []).length ? `<p>수상: ${p.awards.map(a => `${a.year} ${esc(a.name)}`).join(', ')}</p>` : ''}
     </div>
     <div class="ovr-box"><span>OVR</span><b>${p.ovr}</b><span>잠재력</span><b>${p.potential}</b></div>
   </section>
   <section class="card"><div class="rgrid">${blocks.join('')}</div></section>
+  ${pitchTable}
+  ${injHist.length ? `<section class="card"><h3>부상 이력</h3>${table(['시즌', '부상', '부위', '결장 예상'], injHist.map(h => [h.year ?? '-', esc(h.name), esc(h.part || '-'), `${h.days}일`]))}</section>` : ''}
   <section class="card"><h3>시즌별 기록</h3>${careerTable(s, p)}<p class="muted small">* 진행 중인 시즌</p></section>`;
 }
 

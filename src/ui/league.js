@@ -1,7 +1,7 @@
 // 리그 순위 · 포스트시즌 대진 · 개인 기록 순위 · 리그 평균
 import { esc, teamChip, playerLink, table } from './dom.js';
 import { getTeam } from '../core/game-state.js';
-import { standings, leaders } from '../core/season.js';
+import { standings, leaders, teamStats } from '../core/season.js';
 import { leagueTotals } from '../core/league-report.js';
 import { fmt3, fmt2, avg, obp, slg, ops, era, whip, ipString } from '../core/stats.js';
 
@@ -35,15 +35,15 @@ function statsView(s) {
   const L = leaders(s);
   const lt = leagueTotals(s);
   const box = ([k, label, f]) => `<div class="leader"><h4>${label}</h4><ol>${L[k].slice(0, 5).map(e => `<li>${playerLink(s.players[e.id])} ${teamChip(getTeam(s, e.teamId))} <b>${f(e)}</b></li>`).join('') || '<li class="muted">-</li>'}</ol></div>`;
+  const TS = teamStats(s);
   const teamRows = s.teams.map(t => {
-    const b = { ab: 0, h: 0, d2: 0, d3: 0, hr: 0, bb: 0, hbp: 0, sf: 0, so: 0, sb: 0 }, p = { outs: 0, er: 0, h: 0, bb: 0, so: 0 };
-    for (const x of Object.values(s.seasonStats)) if (x.teamId === t.id) { for (const k in b) b[k] += x.bat[k]; for (const k in p) p[k] += x.pit[k]; }
-    return [teamChip(t, false), fmt3(avg(b)), fmt3(obp(b)), fmt3(slg(b)), b.hr, b.sb, fmt2(era(p)), fmt2(whip(p)), p.so];
+    const o = TS[t.id];
+    return [teamChip(t, false), o.g, fmt3(o.avg), fmt3(o.obp), fmt3(o.slg), fmt3(o.ops), o.bat.hr, o.bat.sb, o.g ? (o.lob / o.g).toFixed(1) : '-', o.e, fmt2(o.era), fmt2(o.whip), o.pit.so, o.pit.sv, o.pit.hld, o.pit.bs];
   });
   return `<section class="card"><h2>개인 기록 순위</h2>
     <p class="muted small">타율·출루율·장타율·OPS는 규정타석(팀 경기 × 3.1), 평균자책은 규정이닝(팀 경기 × 1) 이상.</p>
     <div class="leaders">${CATS.map(box).join('')}</div></section>
-  <section class="card"><h3>팀 기록</h3>${table(['팀', '타율', '출루율', '장타율', '홈런', '도루', 'ERA', 'WHIP', '탈삼진'], teamRows, 'num-tbl')}</section>
+  <section class="card"><h3>팀 기록</h3>${table(['팀', '경기', '타율', '출루율', '장타율', 'OPS', '홈런', '도루', '경기당 잔루', '실책', 'ERA', 'WHIP', '탈삼진', '세이브', '홀드', '블론'], teamRows, 'num-tbl')}</section>
   <section class="card"><h3>리그 평균</h3>
     <div class="kpis">
       <div class="kpi"><span>팀당 득점</span><b>${lt.runsPerTeamGame.toFixed(2)}</b></div>

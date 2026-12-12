@@ -5,7 +5,12 @@ import { generatePlayer } from '../engines/player.js';
 import { autoAssignSquads } from '../engines/ai.js';
 import { buildSchedule } from './season.js';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
+
+export function makeCoaches(rng) {
+  const r = () => Math.round(Math.max(20, Math.min(80, rng.normal(50, 9))));
+  return { hitting: r(), pitching: r(), fielding: r(), development: r() };
+}
 export const START_YEAR = 2027;
 
 // 구단당 50명: 투수 24 (선발 9, 구원 15), 야수 26
@@ -21,6 +26,8 @@ export function createTeam(preset, rng) {
     roster: [],
     depth: null,
     tactics: { style: 'balanced', steal: 50, bunt: 50, hook: 50 },
+    // 코치 능력(20~80): 선수 성장에 반영. 6단계에서 개별 코치 인물·영입 시스템으로 확장
+    coaches: makeCoaches(rng),
     record: { w: 0, l: 0, t: 0, rs: 0, ra: 0, streak: 0, last10: [] },
     strength: Math.round(rng.normal(0, 1.0) * 10) / 10
   };
@@ -58,6 +65,7 @@ export function createNewGame({ seed = Date.now() % 2147483647, userTeamId, year
     userTeamId: userTeamId || TEAM_PRESETS[0].id,
     phase: 'regular', // regular → postseason → offseason
     dayIndex: 0,
+    dayNo: 0, // 누적 날짜(정규시즌·포스트시즌·비시즌 포함) — 등판 간격·부상 재발 기간 계산용
     teams: [],
     players: {},
     schedule: [],

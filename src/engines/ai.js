@@ -29,8 +29,29 @@ export function autoAssignSquads(team, players) {
   return team;
 }
 
-export const spScore = p => pitchingValue(p, 'SP') * 0.8 + p.pitch.starter * 0.2;
-export const rpScore = p => pitchingValue(p, 'RP') * 0.85 + p.pitch.reliever * 0.15;
+export const spScore = p => pitchingValue(p, 'SP') * 0.8 + p.pitch.aptSP * 0.2;
+export const rpScore = p => pitchingValue(p, 'RP') * 0.85 + p.pitch.aptRP * 0.15;
+export const clScore = p => pitchingValue(p, 'RP') * 0.8 + p.pitch.aptCL * 0.12 + p.pitch.clutch * 0.08;
+
+/** 최근 등판 기록 (dayNo 기준) */
+export function recentUsage(p, dayNo) {
+  const u = (p.usage || []).filter(x => dayNo - x.d <= 7 && dayNo - x.d >= 1);
+  const on = k => u.filter(x => dayNo - x.d === k);
+  return {
+    yesterday: on(1).reduce((a, x) => a + x.n, 0),
+    consecutive: (() => { let c = 0; for (let k = 1; k <= 4; k++) { if (on(k).length) c += 1; else break; } return c; })(),
+    last3: u.filter(x => dayNo - x.d <= 3).reduce((a, x) => a + x.n, 0),
+    daysSinceStart: (() => { const st = (p.usage || []).filter(x => x.gs && x.d < dayNo).map(x => x.d); return st.length ? dayNo - Math.max(...st) : 99; })()
+  };
+}
+
+/** 구원 투수 오늘 등판 가능 여부: 3연투 금지, 전날 30구 초과 금지, 3일간 60구 초과 금지, 피로 55 이상 금지 */
+export function relieverAvailable(p, dayNo) {
+  if (!p || p.injury) return false;
+  if (dayNo == null) return (p.fatigue || 0) < 55;
+  const u = recentUsage(p, dayNo);
+  return u.consecutive < 3 && u.yesterday <= 30 && u.last3 <= 60 && (p.fatigue || 0) < 55;
+}
 const posScore = (p, pos) => battingValue(p) * 0.6 + defenseAt(p, pos) * (pos === 'C' || pos === 'SS' ? 0.7 : 0.4) + (p.field.positions[pos] ? 6 : -15);
 
 /** 로테이션·불펜 보직 */
@@ -39,25 +60,27 @@ export function buildDepth(team, players) {
   const pit = first.filter(p => p.isPitcher);
   const rotation = pit.slice().sort((a, b) => spScore(b) - spScore(a)).slice(0, 5).map(p => p.id);
   const pen = pit.filter(p => !rotation.includes(p.id)).sort((a, b) => rpScore(b) - rpScore(a));
+  const closer = pen.slice(0, 4).sort((a, b) => clScore(b) - clScore(a))[0] || null;
   const prev = team.depth || {};
   return {
     rotation,
     rotationIdx: prev.rotationIdx ?? 0,
-    closer: pen[0]?.id ?? null,
-    setup: pen.slice(1, 3).map(p => p.id),
+    closer: closer?.id ?? null,
+    setup: pen.filter(p => p !== closer).slice(0, 2).map(p => p.id),
     bullpen: pen.map(p => p.id),
     lineup: null // null = 경기마다 자동 (6단계에서 수동 라인업 저장 지원 예정)
   };
 }
 
 /** 그날 선발: 로테이션 순서대로, 피로·부상이면 건너뜀 */
-export function pickStarter(team, players) {
+export function pickStarter(team, players, dayNo = null) {
   const d = team.depth;
   const n = d.rotation.length;
   for (let k = 0; k < n; k++) {
     const id = d.rotation[(d.rotationIdx + k) % n];
     const p = players[id];
-    if (healthy(p) && (p.fatigue || 0) < 30) { d.rotationIdx = (d.rotationIdx + k + 1) % n; return id; }
+    const rested = dayNo == null || recentUsage(p, dayNo).daysSinceStart >= 5; // 4일 휴식 후 등판
+    if (healthy(p) && (p.fatigue || 0) < 30 && rested) { d.rotationIdx = (d.rotationIdx + k + 1) % n; return id; }
   }
   // 로테이션 전원 피로 → 가장 덜 지친 1군 투수
   const pit = team.roster.map(id => players[id]).filter(p => p && p.isPitcher && p.squad === '1군' && healthy(p));
@@ -68,7 +91,7 @@ export function pickStarter(team, players) {
 /** 라인업 생성 (상대 선발 손 고려) */
 export function buildLineup(team, players, oppThrows = 'R') {
   const hitters = team.roster.map(id => players[id]).filter(p => p && !p.isPitcher && p.squad === '1군' && healthy(p));
-  const val = p => battingValue(p) + (oppThrows && p.bats !== 'S' ? (p.bats === oppThrows ? -2 : 1.5 + Math.max(0, p.bat.split) * 0.4) : 1) - (p.fatigue || 0) * 0.05;
+  const val = p => battingValue(p) + ((oppThrows === 'L' ? p.bat.vsL : p.bat.vsR) - 52) * 0.3 - Math.max(0, (p.fatigue || 0) - 30) * 0.15;
   const used = new Set();
   const lineup = [];
   for (const pos of ['C', 'SS', '2B', 'CF', '3B', 'RF', 'LF', '1B']) {
@@ -107,11 +130,12 @@ export function orderLineup(lineup, players) {
 }
 
 /** 경기 계획: 선발(sp)은 미리 정해서 넘기고, 상대 선발의 손에 맞춰 라인업을 짠다 */
-export function gamePlan(team, players, sp, oppThrows) {
+export function gamePlan(team, players, sp, oppThrows, dayNo = null) {
   if (!team.depth) team.depth = buildDepth(team, players);
   const lineup = buildLineup(team, players, oppThrows);
   const d = team.depth;
-  return { team, lineup, sp, bullpen: d.bullpen.filter(id => id !== sp), closer: d.closer, setup: d.setup, tactics: team.tactics || {} };
+  const avail = d.bullpen.filter(id => id !== sp && relieverAvailable(players[id], dayNo));
+  return { team, lineup, sp, bullpen: avail, closer: d.closer, setup: d.setup, tactics: team.tactics || {} };
 }
 
 export { FIELD_POSITIONS };

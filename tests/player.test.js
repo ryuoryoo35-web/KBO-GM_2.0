@@ -27,8 +27,8 @@ describe('성장과 노화', () => {
     const rng = createRng(11);
     let young = 0, old = 0;
     for (let i = 0; i < 200; i++) {
-      young += developPlayer(rng, generatePlayer(rng, { pos: 'CF', age: 21 }), 0.8);
-      old += developPlayer(rng, generatePlayer(rng, { pos: 'CF', age: 35 }), 0.8);
+      young += developPlayer(rng, generatePlayer(rng, { pos: 'CF', age: 21 }), { playing: 0.8 }).delta;
+      old += developPlayer(rng, generatePlayer(rng, { pos: 'CF', age: 35 }), { playing: 0.8 }).delta;
     }
     expect(young / 200).toBeGreaterThan(0.5);
     expect(old / 200).toBeLessThan(-1);
@@ -60,7 +60,7 @@ describe('로스터와 부상', () => {
     star.injury = { name: '테스트', days: 2, total: 2 };
     autoAssignSquads(t, s.players);
     expect(star.squad).toBe('2군');
-    healDay(star); healDay(star);
+    for (let d = 0; d < 30 && star.injury; d++) healDay(star, d);
     expect(star.injury).toBe(null);
   });
   it('부상 확률은 부상 위험도가 높을수록 커진다', () => {
