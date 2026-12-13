@@ -17,18 +17,19 @@ import {
   respondProposal, waivePlayer, claimWaiver, waiverOrder
 } from '../core/front-office.js';
 import { RULE_SOURCES, ruleValue } from '../data/league-rules.js';
+import { picksOwnedBy, pickLabel, pickValue, draftRules } from '../engines/draft.js';
 import { avg, ops, era, ipString, fmt3, fmt2 } from '../core/stats.js';
 
 const TABS = [
   ['contracts', '계약 현황'], ['finance', '연봉 총액·재정'], ['fa', 'FA 시장'], ['trade', '트레이드'],
   ['foreign', '외국인 시장'], ['release', '방출·웨이버'], ['log', '이력·영입 기록']
 ];
-const TX_KO = { renew: '재계약', 'fa-declare': 'FA 선언', 'fa-sign': 'FA 계약', 'foreign-sign': '외국인 계약', 'free-sign': '자유계약 영입', trade: '트레이드', waiver: '웨이버 공시', claim: '웨이버 클레임', release: '방출', 'non-tender': '재계약 포기' };
+const TX_KO = { renew: '재계약', 'fa-declare': 'FA 선언', 'fa-sign': 'FA 계약', 'foreign-sign': '외국인 계약', 'free-sign': '자유계약 영입', trade: '트레이드', waiver: '웨이버 공시', claim: '웨이버 클레임', release: '방출', 'non-tender': '재계약 포기', 'draft-sign': '신인 계약', 'dev-sign': '육성 선수 계약', 'dev-promote': '정식 선수 등록', callup: '1군 등록', option: '1군 말소' };
 const CAT_KO = { salary: '연봉', foreign: '외국인 연봉', bonus: '계약금', release: '방출 잔여 비용', compPaid: 'FA 보상금 지급', compRecv: 'FA 보상금 수령', options: '옵션·인센티브', penalty: '샐러리캡 제재금', scouting: '스카우팅' };
 const METRIC_KO = { pa: '타석', outs: '아웃카운트', g: '경기', postseason: '팀 포스트시즌 진출', award: '개인 수상' };
 
 // 화면 사이에 유지되는 입력 상태(게임 상태 아님)
-const ui = { tradeTeam: null, give: new Set(), get: new Set(), tradeResult: null, lastResult: {}, waiveConfirm: null, logScope: 'mine' };
+const ui = { tradeTeam: null, give: new Set(), get: new Set(), givePicks: new Set(), getPicks: new Set(), tradeResult: null, lastResult: {}, waiveConfirm: null, logScope: 'mine' };
 
 const m = s => s.market;
 const pos = p => esc(POS_KO[p.pos] || p.pos);
@@ -258,7 +259,7 @@ function tradeView(s) {
 function tradeDealView(s, teamId) {
   const other = getTeam(s, teamId);
   if (!other || teamId === s.userTeamId) return '<div class="card error">상대 구단을 선택하세요.</div>';
-  if (ui.tradeTeam !== teamId) { ui.tradeTeam = teamId; ui.give = new Set(); ui.get = new Set(); ui.tradeResult = null; }
+  if (ui.tradeTeam !== teamId) { ui.tradeTeam = teamId; ui.give = new Set(); ui.get = new Set(); ui.givePicks = new Set(); ui.getPicks = new Set(); ui.tradeResult = null; }
   const me = userTeam(s);
   const row = (p, side, set) => {
     const c = contractOf(s, p);
@@ -269,12 +270,21 @@ function tradeDealView(s, teamId) {
   const sort = list => list.map(id => s.players[id]).sort((a, b) => b.ovr - a.ovr);
   const res = ui.tradeResult;
   return `${phaseNote(s)}<div class="card"><h2>트레이드 협상: ${teamChip(other, false)} <small class="muted">${esc(STRATEGIES[other.strategy])}</small></h2>
-    <p class="small">선택: 내줄 선수 <b>${ui.give.size}</b>명 · 받을 선수 <b>${ui.get.size}</b>명 (다대다 가능) <button class="btn primary" data-act="propose">제안하기</button> <button class="btn ghost" data-act="clearDeal">선택 초기화</button></p>
+    <p class="small">선택: 내줄 선수 <b>${ui.give.size}</b>명${ui.givePicks.size ? ` + 지명권 ${ui.givePicks.size}장` : ''} · 받을 선수 <b>${ui.get.size}</b>명${ui.getPicks.size ? ` + 지명권 ${ui.getPicks.size}장` : ''} (다대다 가능) <button class="btn primary" data-act="propose">제안하기</button> <button class="btn ghost" data-act="clearDeal">선택 초기화</button></p>
     ${res ? `<div class="card ${res.ok ? '' : 'error'}"><b>${esc(res.title)}</b><ul class="list">${res.lines.map(l => `<li>${l}</li>`).join('')}</ul>${res.counter ? '<button class="btn" data-act="applyCounter">역제안 반영</button>' : ''}${res.accept ? '<button class="btn primary" data-act="confirmTrade">최종 승인</button>' : ''}</div>` : ''}
     <div class="grid2">
       <div><h3>내 선수 (${esc(me.short)})</h3>${table(['', '이름', '포지션', '나이', 'OVR', '잠재', '연봉·잔여', '상태', '상대 평가'], sort(me.roster).map(p => row(p, 'give', ui.give)))}</div>
       <div><h3>상대 선수 (${esc(other.short)})</h3>${table(['', '이름', '포지션', '나이', 'OVR', '잠재', '연봉·잔여', '상태', '상대 평가'], sort(other.roster).map(p => row(p, 'get', ui.get)))}</div>
-    </div></div>`;
+    </div>
+    ${draftRules(s).pickTrading ? `<div class="grid2">
+      <div><h3>내 신인 지명권</h3>${pickRows(s, me.id, 'givePick', ui.givePicks, teamId)}</div>
+      <div><h3>상대 신인 지명권</h3>${pickRows(s, other.id, 'getPick', ui.getPicks, teamId)}</div>
+    </div><p class="muted small">지명권 트레이드는 확인된 사례가 있는 규정입니다(출처: ${esc(RULE_SOURCES.draft?.title || '')}). 지명권 가치 평가는 게임 판단 기준입니다.</p>` : ''}</div>`;
+}
+function pickRows(s, teamId, side, set, evalTeam) {
+  const ks = picksOwnedBy(s, teamId).filter(k => Number(k.split(':')[0]) >= s.year).sort();
+  if (!ks.length) return '<p class="muted">거래 가능한 지명권이 없습니다.</p>';
+  return table(['', '지명권', '상대 평가'], ks.map(k => [`<input type="checkbox" data-pickside="${side}" value="${esc(k)}" ${set.has(k) ? 'checked' : ''}>`, esc(pickLabel(s, k)), pickValue(s, k, evalTeam).toFixed(1)]));
 }
 
 // ---------------- 8. 외국인 시장 ----------------
@@ -462,10 +472,11 @@ export function bind(root, s, view, params) {
   });
   // 트레이드
   on('input[data-side]', 'change', el => { const set = el.dataset.side === 'give' ? ui.give : ui.get; el.checked ? set.add(el.value) : set.delete(el.value); });
-  on('[data-act="clearDeal"]', 'click', () => { ui.give = new Set(); ui.get = new Set(); ui.tradeResult = null; act(() => null); });
+  on('input[data-pickside]', 'change', el => { const set = el.dataset.pickside === 'givePick' ? ui.givePicks : ui.getPicks; el.checked ? set.add(el.value) : set.delete(el.value); });
+  on('[data-act="clearDeal"]', 'click', () => { ui.give = new Set(); ui.get = new Set(); ui.givePicks = new Set(); ui.getPicks = new Set(); ui.tradeResult = null; act(() => null); });
   on('[data-act="propose"]', 'click', () => {
     const nm = id => esc(s.players[id]?.name);
-    runWith(st => userProposeTrade(st, pid, [...ui.give], [...ui.get]), (res, err) => {
+    runWith(st => userProposeTrade(st, pid, [...ui.give], [...ui.get], [...ui.givePicks], [...ui.getPicks]), (res, err) => {
     if (err) { ui.tradeResult = { ok: false, title: err.message, lines: [] }; return; }
     if (res.result === 'invalid' || res.result === 'duplicate') ui.tradeResult = { ok: false, title: '제안할 수 없습니다', lines: res.errors.map(esc) };
     else if (res.result === 'accept') ui.tradeResult = { ok: true, accept: true, title: '상대 구단이 수락했습니다. 최종 승인하면 트레이드가 실행됩니다.', lines: res.ev.reasons.map(esc).concat([`가치 평가(상대 기준): 받는 쪽 ${res.ev.gain} / 주는 쪽 ${res.ev.loss}`]) };
@@ -482,7 +493,7 @@ export function bind(root, s, view, params) {
   });
   on('[data-act="confirmTrade"]', 'click', () => {
     let done = false;
-    runWith(st => confirmTrade(st), (rec, err) => { if (err) ui.tradeResult = { ok: false, title: err.message, lines: [] }; else { done = true; ui.tradeResult = null; ui.give = new Set(); ui.get = new Set(); } });
+    runWith(st => confirmTrade(st), (rec, err) => { if (err) ui.tradeResult = { ok: false, title: err.message, lines: [] }; else { done = true; ui.tradeResult = null; ui.give = new Set(); ui.get = new Set(); ui.givePicks = new Set(); ui.getPicks = new Set(); } });
     if (done) { toast('트레이드 완료'); location.hash = '#/front/log'; }
   });
   on('[data-act="cancelTrade"]', 'click', () => run('trade', st => cancelPendingTrade(st), () => '승인 대기 트레이드를 취소했습니다.'));

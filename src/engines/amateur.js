@@ -279,6 +279,10 @@ export function progressAmateurs(state) {
     if (p.amateur.stats.length > 4) p.amateur.stats.shift();
   }
   for (const id of removed) delete state.amateurs[id];
+  // 규모 유지: 대학 학년별·독립리그 인원이 설정 규모를 크게 넘으면 주목도가 낮은 선수부터 정리(선수 생활 중단)
+  const trim = (list, cap) => { if (list.length <= cap) return; list.sort((x, y) => x.amateur.visibility - y.amateur.visibility || x.potential - y.potential); for (const p of list.slice(0, list.length - cap)) delete state.amateurs[p.id]; };
+  for (let g = 1; g <= 4; g++) trim(Object.values(state.amateurs).filter(p => p.amateur.level === 'college' && p.amateur.grade === g), Math.round(ruleValue(r.collegePerGrade) * 1.4));
+  trim(Object.values(state.amateurs).filter(p => p.amateur.level === 'independent'), ruleValue(r.independent) * 3);
   // 새 유입: 고교 1학년, 대학 신입(부족분), 독립리그, 해외
   for (let i = 0; i < ruleValue(r.hsPerGrade); i++) generateAmateur(state, rng, { level: 'high_school', grade: 1, year: year + 1 });
   const fresh = Object.values(state.amateurs).filter(p => p.amateur.level === 'college' && p.amateur.grade === 1).length;

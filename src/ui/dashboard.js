@@ -9,11 +9,22 @@ import { fmt3, fmt2, avg, era, ops } from '../core/stats.js';
 import { emptyBatStats, emptyPitStats } from '../engines/player.js';
 import { addInto } from '../core/stats.js';
 import { daysLeft } from '../engines/injury.js';
+import { isDraftDue } from '../engines/draft.js';
+import { userFinishDraftAuto } from '../core/youth.js';
+import { ruleValue } from '../data/league-rules.js';
+import { act as actRun } from './store.js';
+
+function draftBanner(s) {
+  if (s.phase !== 'regular' || !isDraftDue(s)) return '';
+  const live = s.draft.status === 'live';
+  return `<div class="card"><b>${s.draft.year} 신인 드래프트 일자입니다.</b> ${live ? '드래프트가 진행 중입니다.' : '드래프트를 마쳐야 경기를 진행할 수 있습니다.'}
+    <div class="actions" style="margin-top:6px"><a class="btn primary" href="#/draft/${live ? 'live' : 'main'}">드래프트 화면으로</a><button class="btn ghost" data-act="autoDraft">AI에게 위임하고 자동 진행</button></div></div>`;
+}
 
 function controls(s) {
   if (s.phase === 'regular') {
     const left = s.schedule.length - s.dayIndex;
-    return `<div class="actions">
+    return `${draftBanner(s)}<div class="actions">
       <button class="btn primary" data-act="day">다음 경기일 진행</button>
       <button class="btn" data-act="week">7일 진행</button>
       <button class="btn" data-act="month">30일 진행</button>
@@ -37,7 +48,7 @@ function controls(s) {
     <p class="muted small">시장이 마감될 때까지 연봉 협상을 끝내지 못한 선수는 연봉 조정(구단·선수 제시액의 중간값, 게임 규칙)으로 계약됩니다. 외국인 재계약을 결정하지 않으면 계약이 종료됩니다.</p>`;
   }
   return `<div class="actions"><button class="btn primary" data-act="next">${s.year + 1} 시즌 시작</button><a class="btn" href="#/front/log">이번 오프시즌 이적 기록</a></div>
-    <p class="muted small">다음 시즌으로 넘어가면 신인 자동 입단(드래프트는 이후 단계)과 새 일정이 반영됩니다. 성장·노화·은퇴와 이적 시장은 오프시즌에 이미 처리되었습니다.</p>`;
+    <p class="muted small">다음 시즌으로 넘어가면 새 일정·드래프트 준비(얼리 드래프트 신청 등)가 반영됩니다. 성장·노화·은퇴, 신인 입단, 이적 시장은 오프시즌에 이미 처리되었습니다.${s.teams.find(t => t.id === s.userTeamId).roster.length > ruleValue(s.rules.rosterMax) ? ` <b class="neg">소속선수가 보유 한도(${ruleValue(s.rules.rosterMax)}명)를 넘습니다. 시즌 시작 전에 정리하지 않으면 가치가 낮은 선수부터 자동으로 웨이버 공시됩니다.</b>` : ''}</p>`;
 }
 
 function teamSummary(s, t) {
@@ -147,6 +158,7 @@ export function bind(root, s) {
       else if (act === 'off1') advanceOffseason(1);
       else if (act === 'off7') advanceOffseason(7);
       else if (act === 'offEnd') { advanceOffseason(Infinity); toast('이적 시장이 마감되었습니다.'); }
+      if (store.notice === 'draft') { store.notice = null; toast('신인 드래프트 일자입니다. 드래프트를 진행하세요.', 4000); }
     } catch (e) { console.error(e); toast(`오류: ${e.message}`, 5000); root.querySelectorAll('[data-act]').forEach(x => (x.disabled = false)); }
   }));
 }

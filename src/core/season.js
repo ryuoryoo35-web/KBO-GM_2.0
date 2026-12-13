@@ -18,7 +18,7 @@ import { devContext, snapshot, recordGrowth } from '../engines/training.js';
 import { ruleValue, DEFAULT_RULES } from '../data/league-rules.js';
 
 export const SEASON_GAMES = 144;
-export const FARM_GROWTH_WEIGHT = 0.3;
+export const FARM_GROWTH_WEIGHT = 0.25;
 const findTeam = (state, id) => state.teams.find(t => t.id === id);
 
 // ---------------- 일정 ----------------

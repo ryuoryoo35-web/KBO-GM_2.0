@@ -180,7 +180,8 @@ export function bestProgram(p, quality = 50, seed = '') {
     return g;
   };
   const noise = (60 - quality) / 6; // 코치 능력이 낮으면 판단 잡음 ↑
-  const scored = progs.map(prog => [prog, gapOf(prog) + (hash01(p.id, seed, prog) - 0.5) * noise]);
+  const key = p.scoutSeed ?? `${p.name}:${p.heightCm}:${p.weightKg}:${p.bats}${p.throws}`; // 결정적(타임스탬프 id 미사용)
+  const scored = progs.map(prog => [prog, gapOf(prog) + (hash01(key, seed, prog) - 0.5) * noise]);
   scored.sort((a, b) => b[1] - a[1]);
   return scored[0][1] > 2 ? scored[0][0] : 'balanced';
 }

@@ -15,7 +15,7 @@ import { initFacilities, aiDevelopmentPlan, defaultTraining, conversionDay, conv
 import { developPlayer } from '../engines/development.js';
 import { autoAssignSquads, FIRST_SQUAD_LIMIT } from '../engines/ai.js';
 import { createContract, closeContract, contractOf, minSalary, remainingGuaranteed, charge, rulesOf } from '../engines/contracts.js';
-import { initPlayerFront, logTx, waivePlayer } from './front-office.js';
+import { initPlayerFront, logTx, waivePlayer, releasePlayerNow } from './front-office.js';
 import { playerTradeValue } from '../engines/trade.js';
 
 export function youthRng(state) {
@@ -191,8 +191,9 @@ export function setSquad(state, teamId, pid, squad) {
   const dayNo = state.dayNo || 0;
   if (squad === '1군') {
     if (p.injury) throw new Error(`${p.name}: 부상 중에는 1군에 등록할 수 없습니다.`);
-    const n = t.roster.filter(id => state.players[id].squad === '1군').length;
-    if (n >= FIRST_SQUAD_LIMIT) throw new Error(`1군 엔트리(${FIRST_SQUAD_LIMIT}명)가 찼습니다. 먼저 다른 선수를 말소하세요.`);
+    // 1군이 꽉 차 있으면 자동 구성된(직접 지정하지 않은) 선수가 대신 내려간다. 모두 직접 지정이면 등록 불가
+    const lockedUp = t.roster.filter(id => t.squadLocks?.[id] === '1군' && state.players[id].squad === '1군').length;
+    if (lockedUp >= FIRST_SQUAD_LIMIT) throw new Error(`1군 엔트리(${FIRST_SQUAD_LIMIT}명)가 모두 직접 지정 선수입니다. 먼저 다른 선수를 말소하세요.`);
     const rd = ruleValue(devRules(state).recallDays);
     if (state.phase === 'regular' && p.demotedDay != null && dayNo - p.demotedDay < rd) throw new Error(`${p.name}: 말소 후 ${rd}일이 지나야 다시 등록할 수 있습니다 (${rd - (dayNo - p.demotedDay)}일 남음).`);
   } else p.demotedDay = dayNo;
@@ -257,6 +258,8 @@ export function youthOffseason(state) {
       } else createContract(state, { playerId: id, teamId: t.id, type: 'develop', startYear: state.year + 1, years: 1, aav: minSalary(state, state.year + 1), origin: 'develop', note: '육성 선수 재계약' });
     }
   }
+  // AI 구단 선수단 정리: 신인이 들어올 자리를 만든다 (실제 KBO처럼 시즌 후 방출·재계약 포기)
+  for (const t of state.teams) if (t.id !== state.userTeamId) aiOffseasonCuts(state, t);
   // 입단 예정 선수 등록 (아마추어 마지막 1년 성장 반영)
   for (const t of state.teams) {
     for (const id of t.incoming || []) {
@@ -280,6 +283,39 @@ export function youthOffseason(state) {
   }
   state.youthOffseasonYear = state.year;
   saveYouthRng(state, rng);
+}
+
+/**
+ * AI 오프시즌 선수단 정리: (보유 한도 - 입단 예정 신인 - 여유 3명)까지 가치가 낮은 선수부터 정리.
+ * - 유망주(24세 이하·잠재력 62 이상)와 최근 2년 내 입단 선수는 대상에서 제외 → 매년 유망주를 내보내지 않음
+ * - 계약이 올해로 끝나는 선수는 재계약 포기(비용 없음), 남은 보장액이 작은 선수는 방출(잔여 연봉 지급), 고액 잔여 계약은 유지
+ */
+export function aiOffseasonCuts(state, t) {
+  const max = ruleValue(rulesOf(state).rosterMax);
+  const incoming = (t.incoming || []).filter(id => !state.players[id]?.devPlayer).length;
+  const target = max - incoming - 3;
+  if (t.roster.length <= target) return 0;
+  const protectedP = p => p.foreign || (p.age <= 24 && p.potential >= 62) || (p.rookieYear ?? 0) >= state.year - 1;
+  const cands = t.roster.map(id => state.players[id]).filter(p => p && !protectedP(p))
+    .map(p => ({ p, v: playerTradeValue(state, p, t.id) })).sort((a, b) => a.v - b.v);
+  let n = 0;
+  for (const { p } of cands) {
+    if (t.roster.length <= target || n >= 16) break;
+    const c = contractOf(state, p);
+    if (c && c.status === 'active' && c.endYear <= state.year) {
+      closeContract(state, c, 'expired', '재계약 포기(시즌 후 정리)');
+      t.roster = t.roster.filter(id => id !== p.id);
+      p.teamId = null; p.lastTeamId = t.id; p.squad = '2군';
+      (p.teamHistory ||= []).push({ year: state.year, from: t.id, to: null, how: '재계약 포기' });
+      if (state.market && !state.market.freeAgents.includes(p.id)) state.market.freeAgents.push(p.id);
+      logTx(state, 'non-tender', { teamId: t.id, pids: [p.id], note: '시즌 후 선수단 정리(재계약 포기)' });
+      n++;
+    } else if (remainingGuaranteed(state, c) <= minSalary(state, state.year + 1) * 2) {
+      releasePlayerNow(state, t.id, p.id, '시즌 후 선수단 정리(방출)');
+      n++;
+    }
+  }
+  return n;
 }
 
 /** 다음 시즌 시작: 드래프트 준비 · 얼리 드래프트 신청 · 스카우팅 연도 갱신 · 2군 새 시즌 · 보유 한도 정리 */

@@ -2,6 +2,7 @@
 import { createNewGame } from '../core/game-state.js';
 import { simDay, simPostseasonGame, startNextSeason } from '../core/season.js';
 import { advanceOffseasonDay, finishOffseason } from '../core/front-office.js';
+import { isDraftDue } from '../engines/draft.js';
 import { saveGame, loadGame } from '../storage/save.js';
 
 export const store = {
@@ -9,6 +10,7 @@ export const store = {
   busy: false,
   listeners: new Set(),
   lastSaved: null,
+  notice: null,
   saveError: null
 };
 
@@ -57,6 +59,8 @@ export async function advance(n = 1, { onProgress } = {}) {
   const out = [];
   try {
     for (let i = 0; i < n; i++) {
+      // v0.4: 드래프트 일자에는 진행을 멈추고 사용자가 드래프트를 진행(또는 AI 위임)하게 한다
+      if (s.phase === 'regular' && isDraftDue(s)) { store.notice = 'draft'; break; }
       if (s.phase === 'regular') { const r = simDay(s); if (r) out.push(r); }
       else if (s.phase === 'postseason') { const r = simPostseasonGame(s); if (r) out.push(r); }
       else break;

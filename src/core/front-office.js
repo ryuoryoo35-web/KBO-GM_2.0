@@ -342,8 +342,9 @@ export function advanceOffseasonDay(state) {
 }
 
 function tradeNote(state, rec) {
-  const nm = ids => ids.map(id => state.players[id].name).join(', ');
-  return `${team(state, rec.a).short} ${nm(rec.aGives)} ↔ ${team(state, rec.b).short} ${nm(rec.bGives)}`;
+  const pk = ks => (ks || []).map(k => { const [y, r, o] = k.split(':'); return `${y} ${r}R(${team(state, o)?.short || o}) 지명권`; });
+  const nm = (ids, ks) => [...ids.map(id => state.players[id].name), ...pk(ks)].join(', ');
+  return `${team(state, rec.a).short} ${nm(rec.aGives, rec.aPicks)} ↔ ${team(state, rec.b).short} ${nm(rec.bGives, rec.bPicks)}`;
 }
 
 /** 시장 선수 결정: 결정일이 되면 받은 제안 중 효용 최대 제안 선택 */
@@ -858,15 +859,21 @@ export function scoutPlayer(state, pid) {
 }
 
 /** 사용자 트레이드 제안 → AI 판단 (수락 시 최종 승인 대기) */
-export function userProposeTrade(state, aiTeamId, give, get) {
+export function userProposeTrade(state, aiTeamId, give, get, givePicks = [], getPicks = []) {
   const m = state.market;
-  const key = `${aiTeamId}:${give.slice().sort().join(',')}>${get.slice().sort().join(',')}`;
+  const key = `${aiTeamId}:${give.slice().sort().join(',')}>${get.slice().sort().join(',')}${givePicks.length || getPicks.length ? `|${givePicks.slice().sort().join(',')}>${getPicks.slice().sort().join(',')}` : ''}`;
   const stamp = state.phase === 'offseason' ? `o${m.day}` : `d${state.dayIndex}`;
   if (m.rejected[key] === stamp) return { result: 'duplicate', errors: ['같은 제안은 같은 날 다시 할 수 없습니다.'] };
   const deal = { a: state.userTeamId, b: aiTeamId, aGives: give.slice(), bGives: get.slice() };
+  if (givePicks.length || getPicks.length) { deal.aPicks = givePicks.slice(); deal.bPicks = getPicks.slice(); }
   const errors = validateTrade(state, deal);
   if (errors.length) return { result: 'invalid', errors };
-  const ev = evaluateTrade(state, aiTeamId, give, get);
+  const ev = evaluateTrade(state, aiTeamId, give, get, { inPicks: givePicks, outPicks: getPicks });
+  if (givePicks.length || getPicks.length) {
+    if (ev.result === 'accept') { m.pendingTrade = { deal, stamp }; return { result: 'accept', ev }; }
+    m.rejected[key] = stamp;
+    return { result: ev.result === 'counter' ? 'counter' : 'reject', ev, counter: null };
+  }
   if (ev.result === 'accept') { m.pendingTrade = { deal, stamp }; return { result: 'accept', ev }; }
   m.rejected[key] = stamp;
   if (ev.result === 'counter') return { result: 'counter', ev, counter: counterProposal(state, aiTeamId, state.userTeamId, give, get) };
@@ -879,7 +886,7 @@ export function confirmTrade(state) {
   const pt = m.pendingTrade;
   if (!pt) throw new Error('승인 대기 중인 트레이드가 없습니다.');
   m.pendingTrade = null;
-  const ev = evaluateTrade(state, pt.deal.b, pt.deal.aGives, pt.deal.bGives);
+  const ev = evaluateTrade(state, pt.deal.b, pt.deal.aGives, pt.deal.bGives, { inPicks: pt.deal.aPicks || [], outPicks: pt.deal.bPicks || [] });
   if (ev.result !== 'accept') throw new Error('상황이 바뀌어 상대 구단이 제안을 철회했습니다.');
   const rec = executeTrade(state, pt.deal, { date: dayLabel(state) });
   logTx(state, 'trade', { teamId: pt.deal.a, otherTeamId: pt.deal.b, pids: [...pt.deal.aGives, ...pt.deal.bGives], note: tradeNote(state, rec) });

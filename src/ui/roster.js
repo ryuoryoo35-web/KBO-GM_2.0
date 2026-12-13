@@ -6,6 +6,7 @@ import { daysLeft } from '../engines/injury.js';
 import { pitchingStyle } from '../engines/ai.js';
 import { pitchLimit } from '../engines/match.js';
 import { avg, obp, slg, ops, era, whip, ipString, fmt3, fmt2 } from '../core/stats.js';
+import { DEV_TYPES } from '../data/amateur.js';
 
 const st = (s, id) => s.seasonStats[id];
 const injTxt = inj => `${esc(inj.name)} · ${esc(inj.phase || '치료')} · ${daysLeft(inj)}일`;
@@ -57,7 +58,7 @@ function rosterView(s, params) {
     </div>
     <div class="tabs">${['1군', '2군', '부상'].map(k => `<a href="#/roster/${esc(t.id)}/${encodeURIComponent(k)}" class="${k === tab ? 'on' : ''}">${k} <small>${counts[k]}</small></a>`).join('')}</div>
     <p class="small">감독 투수 운용: <b>${esc(pitchingStyle(t.tactics?.hook).label)}</b> <span class="muted">(교체 성향 ${t.tactics?.hook ?? 50}/100 — ${esc(pitchingStyle(t.tactics?.hook).desc)})</span></p>
-    <p class="muted small">1군 엔트리는 현재 감독 AI가 능력·부상 상태로 자동 구성합니다. 수동 등록·말소, 타순·로테이션 직접 설정은 6단계(감독·전술)에서 추가됩니다.</p>
+    <p class="muted small">1군 엔트리는 감독 AI가 능력·부상 상태로 자동 구성하며, ${t.id === s.userTeamId ? '<a href="#/dev/farm">1군·2군 관리</a>에서 직접 등록·말소할 수 있습니다' : '내 구단은 육성 메뉴에서 직접 등록·말소할 수 있습니다'}. 타순·로테이션 직접 설정은 이후 단계(감독·전술)에서 추가됩니다.${(t.devRoster || []).length ? ` 육성 선수 ${t.devRoster.length}명은 <a href="#/dev/prospects/${esc(t.id)}">유망주 화면</a>에서 확인하세요.` : ''}</p>
     <h3>투수 (${pit.length})</h3>${table(P_HEAD, pitcherRows(s, t, pit), 'num-tbl')}
     <h3>야수 (${hit.length})</h3>${table(H_HEAD, hitterRows(s, t, hit), 'num-tbl')}
   </section>`;
@@ -118,7 +119,25 @@ function playerView(s, params) {
   <section class="card"><div class="rgrid">${blocks.join('')}</div></section>
   ${pitchTable}
   ${injHist.length ? `<section class="card"><h3>부상 이력</h3>${table(['시즌', '부상', '부위', '결장 예상'], injHist.map(h => [h.year ?? '-', esc(h.name), esc(h.part || '-'), `${h.days}일`]))}</section>` : ''}
-  <section class="card"><h3>시즌별 기록</h3>${careerTable(s, p)}<p class="muted small">* 진행 중인 시즌</p></section>`;
+  <section class="card"><h3>시즌별 기록</h3>${careerTable(s, p)}<p class="muted small">* 진행 중인 시즌</p></section>
+  ${youthBlock(s, p)}`;
+}
+
+/** v0.4: 입단 경로 · 성장 유형 · 2군 기록 */
+function youthBlock(s, p) {
+  const parts = [];
+  if (p.draft) parts.push(`<p class="small">입단: ${p.draft.year} ${p.draft.round ? `신인 드래프트 ${p.draft.round}라운드 (전체 ${p.draft.no}순위) · 계약금 ${money(p.draft.bonus || 0)}` : '육성 선수 계약'}${p.amateur ? ` · 출신 ${esc(p.amateur.schoolName)}` : ''} · <a href="#/draft/player/${esc(p.id)}">아마추어 경력</a></p>`);
+  if (p.devType || p.potRatings) parts.push(`<p class="small">성장 유형: ${esc(DEV_TYPES[p.devType]?.label || '-')}${p.potRatings ? ` · 능력치별 잠재력 ${Object.entries(p.potRatings).map(([k, v]) => `${k} ${v}`).join(', ')}` : ''}</p>`);
+  if (p.conversion) parts.push(`<p class="small">포지션 전환: ${esc(POS_KO[p.conversion.from])} → ${esc(POS_KO[p.conversion.to])} ${p.conversion.done ? (p.conversion.success ? '성공' : '실패/중단') : `진행 중 (${Math.floor(p.conversion.progress)}/${p.conversion.required}일)`}</p>`);
+  if (p.devHistory?.length) parts.push(`<p class="small"><a href="#/dev/history/${esc(p.id)}">성장 이력 보기</a> (최근: ${p.devHistory[p.devHistory.length - 1].year} OVR ${p.devHistory[p.devHistory.length - 1].ovr.join(' → ')})</p>`);
+  const cur = s.farm?.stats?.[p.id];
+  const rows = [...(p.farmCareer || []), ...(cur && !s.farm.closed ? [{ year: s.farm.year, teamId: cur.teamId, bat: cur.bat, pit: cur.pit, cur: true }] : [])];
+  if (rows.length) {
+    parts.push('<h4>2군 기록</h4>' + (p.isPitcher
+      ? table(['연도', '팀', '경기', '선발', '승', '패', '이닝', 'ERA', '삼진', '볼넷'], rows.filter(x => x.pit).map(x => [x.year + (x.cur ? '*' : ''), teamChip(getTeam(s, x.teamId)), x.pit.g, x.pit.gs, x.pit.w, x.pit.l, ipString(x.pit.outs), x.pit.outs ? fmt2(x.pit.er * 27 / x.pit.outs) : '-', x.pit.so, x.pit.bb]), 'num-tbl')
+      : table(['연도', '팀', '경기', '타석', '타율', '홈런', '타점', '볼넷', '삼진'], rows.filter(x => x.bat).map(x => [x.year + (x.cur ? '*' : ''), teamChip(getTeam(s, x.teamId)), x.bat.g, x.bat.pa, fmt3(x.bat.h / Math.max(1, x.bat.ab)), x.bat.hr, x.bat.rbi, x.bat.bb, x.bat.so]), 'num-tbl')));
+  }
+  return parts.length ? `<section class="card"><h3>입단·육성</h3>${parts.join('')}</section>` : '';
 }
 
 export function render(s, view, params) {
