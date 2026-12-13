@@ -20,7 +20,7 @@ export const AMATEUR_TYPES = {
 };
 // 잠재력 보정(potShift): 매년 큰 선수 풀에서 상위 선수를 고르는 구조라 보정 없이는 리그 전체 능력이 해마다 오른다.
 // 10시즌 시뮬레이션에서 1군 평균 능력·득점 환경이 v0.3과 비슷하게 유지되도록 맞춘 보정값(게임 밸런스 값).
-export const POT_SHIFT = { high_school: -13, four_year_college: -11, independent_league: -10, international: -11 };
+export const POT_SHIFT = { high_school: -19, four_year_college: -17, independent_league: -16, international: -17 };
 export const TYPE_ORDER = ['high_school', 'four_year_college', 'early_draft_entry', 'independent_league', 'international'];
 
 // 성장 유형 (같은 잠재력이라도 성장 경로가 다르다)

@@ -293,7 +293,8 @@ export function youthOffseason(state) {
 export function aiOffseasonCuts(state, t) {
   const max = ruleValue(rulesOf(state).rosterMax);
   const incoming = (t.incoming || []).filter(id => !state.players[id]?.devPlayer).length;
-  const target = max - incoming - 3;
+  const aiTarget = ruleValue((state.rules?.development || DEFAULT_RULES.development).aiRosterTarget ?? DEFAULT_RULES.development.aiRosterTarget);
+  const target = Math.min(max - 3, aiTarget) - incoming;
   if (t.roster.length <= target) return 0;
   const protectedP = p => p.foreign || (p.age <= 24 && p.potential >= 62) || (p.rookieYear ?? 0) >= state.year - 1;
   const cands = t.roster.map(id => state.players[id]).filter(p => p && !protectedP(p))

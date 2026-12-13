@@ -80,6 +80,7 @@ export const DEFAULT_RULES = {
     farmGameRatio: { value: 0.75, verified: false, note: '1군 경기일 중 2군 경기가 열리는 비율(간소화 시뮬레이션)' },
     scoutBudgetByWealth: { value: { HIGH: 40000, MID: 30000, LOW: 22000 }, verified: false, note: '연간 아마추어 스카우팅 예산(만원)' },
     scoutCosts: { value: { observe: 300, region: 1500, focus: 800, analysis: 1000, final: 500 }, verified: false, note: '스카우팅 활동 비용(만원)' },
+    aiRosterTarget: { value: 60, verified: false, note: 'AI 구단이 시즌 후 정리로 유지하려는 소속선수 수(보유 한도 이내, 게임 기본값). 구단 대부분이 한도까지 채우지 않는 현실을 단순화' },
     emergencyRosterMin: { value: 48, verified: false, note: '시즌 시작 시 이 인원보다 적으면 임시 선수를 자동 보충(드래프트 이전 버전의 자동 입단을 비상용으로만 유지)' }
   },
   // ---- 아마추어 선수 풀 규모 (게임 규모 설정) ----

@@ -55,13 +55,15 @@ export function developPlayer(rng, p, ctx = {}) {
     growth = base * (1 - coachDev * 0.15) * (1.15 - rate * 0.15);
   }
   growth += injury;
-  const focus = new Set([...(p.growth?.focus || []), ...(TRAIN_TARGETS[ctx.training] || [])]);
+  const focus = new Set(p.growth?.focus || []);
+  const sideScale = clamp(growth / 1.5, 0, 1); // 부작용은 '성장 약간 ↓': 성장하는 만큼만 깎는다(성장이 끝난 선수는 영향 없음)
+  const trainFocus = new Set(TRAIN_TARGETS[ctx.training] || []); // 훈련 프로그램 집중 능력치(타고난 성장 방향보다 약하게)
   const changes = {};
   const coachFor = k => (BAT_KEYS.includes(k) ? coach.hitting : FIELD_KEYS.includes(k) ? coach.fielding : PIT_KEYS.includes(k) || k === 'stamina' ? coach.pitching : 50) ?? 50;
   const apply = (obj, k, mult = 1) => {
     if (obj[k] == null) return;
-    const w = (focus.has(k) ? 1.4 : 1) * (1 + ((coachFor(k) - 50) / 30) * 0.15 * Math.sign(growth));
-    let d = growth * mult * w + rng.normal(0, 1.3 * vol) + (ctx.side?.[k] || 0);
+    const w = (focus.has(k) ? 1.4 : trainFocus.has(k) ? 1.2 : 1) * (1 + ((coachFor(k) - 50) / 30) * 0.15 * Math.sign(growth));
+    let d = growth * mult * w + rng.normal(0, 1.3 * vol) + (ctx.side?.[k] || 0) * sideScale;
     d = clamp(d, -MAX_DELTA, MAX_DELTA);
     const cap = p.potRatings?.[k];
     if (d > 0 && (cap != null ? obj[k] >= cap : obj[k] >= p.potential + 6)) d *= 0.2; // 잠재력(능력치별 잠재력이 있으면 그것)을 넘는 성장 억제
@@ -74,7 +76,7 @@ export function developPlayer(rng, p, ctx = {}) {
     for (const k of PIT_KEYS) apply(p.pitch, k, k === 'clutch' ? 0.4 : 1);
     for (const k of ['vsL', 'vsR']) p.pitch[k] = Math.round(clamp(p.pitch[k] + rng.normal(0, 1) - (p.pitch[k] - 51.5) * 0.1, 1, 100));
     { // 체력: 20대 중반까지 조금 늘고 30대부터 감소
-      let ds = clamp((p.age <= 26 ? 0.8 : p.age >= 31 ? -1 - (p.age - 31) * 0.3 : 0) + (focus.has('stamina') ? 1 : 0) + rng.normal(0, 1) + (ctx.side?.stamina || 0), -MAX_DELTA, MAX_DELTA);
+      let ds = clamp((p.age <= 26 ? 0.8 : p.age >= 31 ? -1 - (p.age - 31) * 0.3 : 0) + (focus.has('stamina') || trainFocus.has('stamina') ? 1 : 0) + rng.normal(0, 1) + (ctx.side?.stamina || 0) * sideScale, -MAX_DELTA, MAX_DELTA);
       if (ds > 0 && p.potRatings?.stamina != null && p.pitch.stamina >= p.potRatings.stamina) ds *= 0.2;
       const nv = Math.round(clamp(p.pitch.stamina + ds, 1, 100)); if (nv !== p.pitch.stamina) changes.stamina = nv - p.pitch.stamina; p.pitch.stamina = nv;
     }

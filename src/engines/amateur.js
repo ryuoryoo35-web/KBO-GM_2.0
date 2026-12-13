@@ -83,8 +83,10 @@ export function applyDevType(rng, p, key) {
 /** 잠재력 일괄 보정 (현재 능력 아래로는 내려가지 않음) */
 export function shiftPotential(p, shift) {
   if (!shift) return;
-  p.potential = Math.max(p.ovr + 1, p.potential + shift);
-  for (const k of Object.keys(p.potRatings || {})) p.potRatings[k] = Math.max(ratingOf(p, k), p.potRatings[k] + shift);
+  // 최소 성장 여유(MIN_ROOM)는 남긴다: 잠재력을 일괄로 깎아 현재=한계인 '성장 없는 신인'이 몰리지 않게
+  const MIN_ROOM = 2;
+  p.potential = Math.max(p.ovr + MIN_ROOM, p.potential + shift);
+  for (const k of Object.keys(p.potRatings || {})) { const c = ratingOf(p, k); p.potRatings[k] = Math.max(Math.min(99, c + MIN_ROOM - 1), p.potRatings[k] + shift); }
   if (p.potVelo != null) p.potVelo = Math.max(p.pitch.velocity, p.potVelo + Math.round(shift * 0.3));
 }
 

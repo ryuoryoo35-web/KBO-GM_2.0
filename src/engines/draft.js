@@ -196,7 +196,9 @@ export function aiChoose(state, teamId) {
   const pk = currentPick(state);
   // 로스터 여유: 시즌 후 정리 가능한 선수(유망주·최근 입단·외국인 제외, 최대 16명)까지 감안
   const cuttable = Math.min(16, team.roster.map(id => state.players[id]).filter(p => p && !p.foreign && !(p.age <= 24 && p.potential >= 62) && (p.rookieYear ?? 0) < state.year - 1).length);
-  const rosterRoom = ruleValue(rulesOf(state).rosterMax) - team.roster.length + cuttable - Object.values(state.draft.signings).filter(s => s.teamId === teamId).length;
+  const devRules = state.rules?.development || DEFAULT_RULES.development;
+  const rosterCap = Math.min(ruleValue(rulesOf(state).rosterMax), ruleValue(devRules.aiRosterTarget ?? DEFAULT_RULES.development.aiRosterTarget) + 3);
+  const rosterRoom = rosterCap - team.roster.length + cuttable - Object.values(state.draft.signings).filter(s => s.teamId === teamId).length;
   const thr = ruleValue(draftRules(state).passThreshold) ?? 0.35;
   const firstValue = state.draft._topValue ||= bv;
   if (pk && pk.round >= 7 && ruleValue(draftRules(state).allowPass) && (rosterRoom < 4 || bv < firstValue * thr * 0.25)) return null;
