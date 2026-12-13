@@ -55,10 +55,13 @@ describe('장기 시뮬레이션 안정성 (6시즌)', () => {
     if (y < 5) startNextSeason(s);
   }
   it('시즌 내 초반·중반·후반 득점 차이가 작다 (피로 누적으로 후반에 득점이 오르지 않음)', () => {
+    // 한 시즌 구간(약 480 팀·경기)의 표본 오차를 감안해 개별 시즌은 0.75점, 6시즌 평균 차이는 0.3점 이내
     for (const x of seasons) {
-      expect(Math.abs(x.thirds[2] - x.thirds[0])).toBeLessThan(0.6);
-      expect(Math.abs(x.thirds[1] - x.thirds[0])).toBeLessThan(0.6);
+      expect(Math.abs(x.thirds[2] - x.thirds[0])).toBeLessThan(0.75);
+      expect(Math.abs(x.thirds[1] - x.thirds[0])).toBeLessThan(0.75);
     }
+    const avgDiff = seasons.reduce((a, x) => a + (x.thirds[2] - x.thirds[0]), 0) / seasons.length;
+    expect(Math.abs(avgDiff)).toBeLessThan(0.3);
   });
   it('시즌이 지나도 리그 득점이 한 방향으로 계속 오르지 않는다', () => {
     const early = (seasons[0].runs + seasons[1].runs + seasons[2].runs) / 3;
@@ -77,6 +80,7 @@ describe('피로 회복', () => {
   it('선발 100구 후 다음 등판(5일 휴식) 전까지 피로가 대부분 회복', () => {
     const s = createNewGame({ seed: 5 });
     const sp = Object.values(s.players).find(p => p.pos === 'SP');
+    sp.pitch.stamina = 55; sp.recovery = 55; // 평균 체력·회복력 선발
     sp.fatigue = 60; // 100구 × 0.6
     for (let d = 0; d < 5; d++) dailyRecovery(s, null);
     expect(sp.fatigue).toBeLessThanOrEqual(15);
@@ -243,5 +247,45 @@ describe('히트앤런', () => {
   it('일반 타석과 구분: 작전이 없던 타석에는 히트앤런 표시가 없다', () => {
     const plain = GAMES.flatMap(({ box }) => box.pas.filter(pa => !pa.hnr));
     for (const pa of plain) expect((pa.mid || []).some(m => m.hnr)).toBe(false);
+  });
+});
+
+describe('감독 투수 운용 성향', () => {
+  function run(hook, n = 160) {
+    let spOuts = 0, pitchers = 0, games = 0;
+    for (let i = 0; i < n; i++) {
+      const state = createNewGame({ seed: 700 + i });
+      for (const t of state.teams) t.tactics.hook = hook;
+      const rng = createRng(i * 31 + 5);
+      const [h, a] = [state.teams[i % 10], state.teams[(i + 4) % 10]];
+      const spH = pickStarter(h, state.players, 0), spA = pickStarter(a, state.players, 0);
+      const st = getStadium(h.stadium);
+      const box = simulateGame({ home: gamePlan(h, state.players, spH, state.players[spA].throws, 0), away: gamePlan(a, state.players, spA, state.players[spH].throws, 0), players: state.players, rng, stadium: st, weather: makeWeather(rng, st, 6), log: false });
+      for (const side of [box.home, box.away]) { spOuts += side.pitchers[0].outs; pitchers += side.pitchers.length; games++; }
+    }
+    return { spIP: spOuts / games / 3, pitchers: pitchers / games };
+  }
+  const trust = run(20), quick = run(80);
+  it('선발 신뢰형은 선발이 더 길게 던지고, 빠른 교체형은 더 많은 투수를 쓴다', () => {
+    expect(trust.spIP).toBeGreaterThan(quick.spIP + 0.3);
+    expect(quick.pitchers).toBeGreaterThan(trust.pitchers + 0.7);
+  });
+  it('구단마다 성향이 다르게 생성되고, 라벨이 붙는다', async () => {
+    const { pitchingStyle } = await import('../src/engines/ai.js');
+    const s = createNewGame({ seed: 77 });
+    const hooks = s.teams.map(t => t.tactics.hook);
+    expect(new Set(hooks).size).toBeGreaterThan(4);
+    for (const h of hooks) { expect(h).toBeGreaterThanOrEqual(10); expect(h).toBeLessThanOrEqual(90); }
+    expect(pitchingStyle(20).label).toBe('선발 신뢰형');
+    expect(pitchingStyle(80).label).toBe('빠른 교체형');
+    expect(pitchingStyle(50).label).toBe('균형형');
+  });
+  it('기존(v2) 세이브: 모든 구단 50이던 성향을 구단별 값으로 변환', async () => {
+    const { migrate } = await import('../src/storage/migration.js');
+    const s = JSON.parse(JSON.stringify(createNewGame({ seed: 78 })));
+    s.version = 2; for (const t of s.teams) t.tactics.hook = 50;
+    const m = migrate(s);
+    expect(m.version).toBe(3);
+    expect(new Set(m.teams.map(t => t.tactics.hook)).size).toBeGreaterThan(3);
   });
 });

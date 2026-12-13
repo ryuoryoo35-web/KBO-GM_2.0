@@ -6,7 +6,7 @@ import { developPlayer } from '../engines/development.js';
 import { autoAssignSquads } from '../engines/ai.js';
 import { buildSchedule } from './season.js';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 export function makeCoaches(rng) {
   const r = () => Math.round(Math.max(20, Math.min(80, rng.normal(50, 9))));
@@ -26,7 +26,8 @@ export function createTeam(preset, rng) {
     ...preset,
     roster: [],
     depth: null,
-    tactics: { style: 'balanced', steal: 50, bunt: 50, hook: 50 },
+    // hook: 감독 투수 운용 성향 0~100 (낮을수록 선발·구원을 길게 믿음, 높을수록 빠른 교체·불펜 총력)
+    tactics: { style: 'balanced', steal: 50, bunt: 50, hook: Math.round(Math.max(10, Math.min(90, rng.normal(50, 18)))) },
     // 코치 능력(20~80): 선수 성장에 반영. 6단계에서 개별 코치 인물·영입 시스템으로 확장
     coaches: makeCoaches(rng),
     record: { w: 0, l: 0, t: 0, rs: 0, ra: 0, streak: 0, last10: [] },

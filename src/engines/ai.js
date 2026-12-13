@@ -141,4 +141,11 @@ export function gamePlan(team, players, sp, oppThrows, dayNo = null) {
   return { team, lineup, bench, sp, bullpen: avail, closer: d.closer, setup: d.setup, tactics: team.tactics || {} };
 }
 
+/** 감독 투수 운용 성향 라벨 (tactics.hook) */
+export function pitchingStyle(hook = 50) {
+  if (hook <= 35) return { key: 'trust', label: '선발 신뢰형', desc: '선발을 8회까지 끌고 가고, 잘 던지는 중간 투수에게 2이닝을 맡기며, 실점해도 쉽게 바꾸지 않음' };
+  if (hook >= 65) return { key: 'quick', label: '빠른 교체형', desc: '리드 상황이면 6회부터 불펜을 가동하고, 구원이 1점만 줘도 동점 주자가 나가면 교체' };
+  return { key: 'balanced', label: '균형형', desc: '7회부터 리드 상황 불펜 가동, 구원은 한 이닝씩, 2실점 위기에 교체' };
+}
+
 export { FIELD_POSITIONS };

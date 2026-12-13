@@ -200,7 +200,9 @@ export function simulateGame(cfg) {
     const runners = bases.filter(Boolean).length;
     const late = inning >= 7;
     const close = Math.abs(lead) <= 2;
+    // 감독 투수 운용 성향(tactics.hook 0~100): 낮을수록 선발·구원을 길게 믿고, 높을수록 빨리 바꿈. 중요한 경기일수록 빨라짐
     const hook = (fs.tactics.hook ?? 50) - 50 + importance * 15; // + 빠른 교체
+    const h = clamp(hook / 50, -1, 1.3);
     const avail = availableRelievers(fs);
     if (!avail.length) return;
     const closerOk = fs.closer && avail.includes(fs.closer);
@@ -215,17 +217,22 @@ export function simulateGame(cfg) {
     let need = false, why = '';
     if (pl.pitches >= lim * (1.05 - hook * 0.004)) { need = true; why = '투구수'; }
     if (app.starter) {
-      if (pl.r >= 6 || (pl.r >= 5 && inning <= 5)) { need = true; why = '난조'; }
-      if (late && lead >= 1 && lead <= 3 && pl.pitches >= lim * (0.85 - hook * 0.002) && atInningStart) { need = true; why = '리드 지키기'; }
+      if (pl.r >= 6 - Math.round(h * 1.5) || (pl.r >= 5 - Math.round(h) && inning <= 5)) { need = true; why = '난조'; }
+      // 리드 지키기: 빠른 교체형은 6회부터, 선발 신뢰형은 8회부터 리드 상황에서 불펜 가동
+      const protectFrom = h >= 0.3 ? 6 : h <= -0.3 ? 8 : 7;
+      if (inning >= protectFrom && lead >= 1 && lead <= 3 && pl.pitches >= lim * (0.85 - hook * 0.002) && atInningStart) { need = true; why = '리드 지키기'; }
     } else {
-      if (atInningStart && pl.outs >= 3 && (app.entryInning ?? inning) < inning && !(fs.pitcher === fs.closer && importance >= 0.5 && pl.outs < 6)) need = true;
+      // 한 이닝을 마친 구원은 다음 이닝 교체. 선발 신뢰형 감독은 무실점·투구수 여유가 있는 중간 투수에게 한 이닝 더 맡김
+      const stretch = h <= -0.3 && fs.pitcher !== fs.closer && pl.r === 0 && pl.outs < 6 && pl.pitches < lim * 0.55;
+      if (atInningStart && pl.outs >= 3 && (app.entryInning ?? inning) < inning && !stretch && !(fs.pitcher === fs.closer && importance >= 0.5 && pl.outs < 6)) need = true;
       if (pl.r >= 3 && !atInningStart) { need = true; why = '난조'; }
-      // 리드 위기: 이번 등판에서 2실점 이상 + 동점 주자가 누상 또는 타석 → 교체 (마무리는 3실점 기준 유지)
-      if (!atInningStart && fs.pitcher !== fs.closer && pl.r >= 2 && lead >= 1 && lead <= runners + 1) { need = true; why = '리드 위기'; }
+      // 리드 위기: 이번 등판 실점 + 동점 주자가 누상 또는 타석 → 교체 (빠른 교체형 1실점, 균형 2실점, 신뢰형 3실점부터. 마무리 제외)
+      const crisisRuns = h >= 0.3 ? 1 : h <= -0.3 ? 3 : 2;
+      if (!atInningStart && fs.pitcher !== fs.closer && pl.r >= crisisRuns && lead >= 1 && lead <= runners + 1) { need = true; why = '리드 위기'; }
     }
     // 위기: 7회 이후 접전 + 득점권 주자 + (지친 투수 또는 이 경기에서 이 타자에게 2안타 이상 허용)
     const faced = app.faced[nextB.id] || 0;
-    if (!need && !atInningStart && late && close && (bases[1] || bases[2]) && (pl.pitches >= lim * 0.9 || faced >= 2)) { need = true; why = faced >= 2 ? '상대 전적' : '위기'; }
+    if (!need && !atInningStart && late && close && (bases[1] || bases[2]) && (pl.pitches >= lim * (0.9 - h * 0.15) || faced >= 2)) { need = true; why = faced >= 2 ? '상대 전적' : '위기'; }
     if (!need) return;
     let pick = null;
     const crisis = late && close && (bases[1] || bases[2]);

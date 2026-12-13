@@ -3,6 +3,7 @@ import { esc, teamChip, playerLink, bar, r, table, money } from './dom.js';
 import { userTeam, getTeam } from '../core/game-state.js';
 import { POS_KO, defenseAt, FIELD_POSITIONS, PITCH_KO, BAT_DIRECTIONS, growthStage } from '../engines/player.js';
 import { daysLeft } from '../engines/injury.js';
+import { pitchingStyle } from '../engines/ai.js';
 import { pitchLimit } from '../engines/match.js';
 import { avg, obp, slg, ops, era, whip, ipString, fmt3, fmt2 } from '../core/stats.js';
 
@@ -55,6 +56,7 @@ function rosterView(s, params) {
       <select id="teamSel">${s.teams.map(x => `<option value="${esc(x.id)}" ${x.id === t.id ? 'selected' : ''}>${esc(x.name)}${x.id === s.userTeamId ? ' (내 팀)' : ''}</option>`).join('')}</select>
     </div>
     <div class="tabs">${['1군', '2군', '부상'].map(k => `<a href="#/roster/${esc(t.id)}/${encodeURIComponent(k)}" class="${k === tab ? 'on' : ''}">${k} <small>${counts[k]}</small></a>`).join('')}</div>
+    <p class="small">감독 투수 운용: <b>${esc(pitchingStyle(t.tactics?.hook).label)}</b> <span class="muted">(교체 성향 ${t.tactics?.hook ?? 50}/100 — ${esc(pitchingStyle(t.tactics?.hook).desc)})</span></p>
     <p class="muted small">1군 엔트리는 현재 감독 AI가 능력·부상 상태로 자동 구성합니다. 수동 등록·말소, 타순·로테이션 직접 설정은 6단계(감독·전술)에서 추가됩니다.</p>
     <h3>투수 (${pit.length})</h3>${table(P_HEAD, pitcherRows(s, t, pit), 'num-tbl')}
     <h3>야수 (${hit.length})</h3>${table(H_HEAD, hitterRows(s, t, hit), 'num-tbl')}
