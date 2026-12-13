@@ -140,6 +140,13 @@ function advanceCursor(state) {
 }
 
 /** 구단 필요도: 같은 포지션(투수는 선발/구원 구분 없이 투수 전체) 선수층·유망주 수 + 이번 드래프트에서 이미 뽑은 수 */
+/** 구단별 포지션 최소 보유 인원(1·2군·육성 합계, 게임 AI 기준) */
+export const POSITION_FLOOR = { P: 26, C: 3, '1B': 2, '2B': 2, '3B': 2, SS: 3, OF: 6, DH: 0 };
+export function positionDepth(state, team, key) {
+  return [...team.roster, ...(team.devRoster || [])].map(id => state.players[id])
+    .filter(x => x && !x.retired && (key === 'P' ? x.isPitcher : key === 'OF' ? ['LF', 'CF', 'RF'].includes(x.pos) : !x.isPitcher && x.pos === key)).length;
+}
+export function positionKey(p) { return p.isPitcher ? 'P' : ['LF', 'CF', 'RF'].includes(p.pos) ? 'OF' : p.pos; }
 export function positionNeed(state, team, p) {
   const roster = [...team.roster, ...(team.devRoster || [])].map(id => state.players[id]).filter(x => x && !x.retired);
   const drafted = (state.draft?.picks || []).filter(x => x.teamId === team.id && x.aid).map(x => state.amateurs[x.aid] || state.players[x.aid]).filter(Boolean);
@@ -151,6 +158,9 @@ export function positionNeed(state, team, p) {
   const draftedSame = drafted.filter(same).length;
   const target = p.isPitcher ? { young: 8, starters: 12, draft: 6 } : p.pos === 'C' ? { young: 2, starters: 2, draft: 1 } : { young: 2 * ofGroup, starters: 2 * ofGroup, draft: 1 * ofGroup };
   let f = 1;
+  // 최소 보유 인원(포수 3·유격수 3·외야 6 등)에 못 미치면 크게 우대 → 포지션 공백 방지
+  const floor = POSITION_FLOOR[p.isPitcher ? 'P' : ['LF', 'CF', 'RF'].includes(p.pos) ? 'OF' : p.pos] ?? 2;
+  if (depth.length + draftedSame < floor) f *= 1.3;
   f *= young < target.young ? 1.08 : young > target.young * 1.6 ? 0.92 : 1;
   f *= starters < target.starters ? 1.06 : 1;
   f *= draftedSame >= target.draft ? Math.pow(0.85, draftedSame - target.draft + 1) : 1; // 한 포지션 과다 지명 방지

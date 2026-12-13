@@ -8,7 +8,7 @@ import { initAmateurs, prepareApplications, progressAmateurs, amRng, saveAmRng, 
 import { initTeamScouting, autoDiscover, resetScoutingYear, aiScoutingWeek, estimate, levelOf } from '../engines/scouting.js';
 import {
   prepareDraft, isDraftDue, autoDraft, aiNegotiateRookies, aiSignDevPlayers, respondRookieOffer, refuseRookie, rookieFund, draftRules,
-  startDraft, runUntilUser, ensurePicks
+  startDraft, runUntilUser, ensurePicks, positionDepth, positionKey, POSITION_FLOOR
 } from '../engines/draft.js';
 import { ensureFarm, farmDay, closeFarmSeason } from '../engines/farm.js';
 import { initFacilities, aiDevelopmentPlan, defaultTraining, conversionDay, conversionExperience, INTENSITY } from '../engines/training.js';
@@ -340,6 +340,7 @@ export function aiOffseasonCuts(state, t) {
   let n = 0;
   for (const { p } of cands) {
     if (t.roster.length <= target || n >= 16) break;
+    if (positionDepth(state, t, positionKey(p)) <= (POSITION_FLOOR[positionKey(p)] ?? 2)) continue; // 포지션 최소 인원은 남긴다
     const c = contractOf(state, p);
     if (c && c.status === 'active' && c.endYear <= state.year) {
       closeContract(state, c, 'expired', '재계약 포기(시즌 후 정리)');
