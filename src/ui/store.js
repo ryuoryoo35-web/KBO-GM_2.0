@@ -1,6 +1,7 @@
 // UI ↔ 게임 로직 연결: 현재 게임 상태, 진행 명령, 자동 저장
 import { createNewGame } from '../core/game-state.js';
 import { simDay, simPostseasonGame, startNextSeason } from '../core/season.js';
+import { advanceOffseasonDay, finishOffseason } from '../core/front-office.js';
 import { saveGame, loadGame } from '../storage/save.js';
 
 export const store = {
@@ -79,5 +80,23 @@ export async function advanceToEnd(opts) {
 export function nextSeason() {
   startNextSeason(store.state);
   autosave(true);
+  emit();
+}
+
+/** 프런트 오피스 명령 실행: 상태 변경 → 자동 저장 → 화면 갱신. 오류는 호출한 화면에서 표시 */
+export function act(fn) {
+  const r = fn(store.state);
+  autosave();
+  emit();
+  return r;
+}
+
+/** 오프시즌 시장 n일 진행 (끝까지 진행하면 시장 마감) */
+export function advanceOffseason(n = 1) {
+  const s = store.state;
+  if (!s || s.phase !== 'offseason' || store.busy) return;
+  if (n === Infinity) finishOffseason(s);
+  else for (let i = 0; i < n && s.offseason && !s.offseason.done; i++) advanceOffseasonDay(s);
+  autosave();
   emit();
 }

@@ -10,6 +10,7 @@ import * as match from './match.js';
 import * as league from './league.js';
 import * as history from './history.js';
 import * as saves from './saves.js';
+import * as front from './front.js';
 
 const ROUTES = {
   dashboard: { label: '홈', mod: dashboard },
@@ -19,10 +20,11 @@ const ROUTES = {
   game: { mod: match, view: 'game' },
   standings: { label: '순위', mod: league, view: 'standings' },
   stats: { label: '기록', mod: league, view: 'stats' },
+  front: { label: '프런트', mod: front },
   history: { label: '역대 기록', mod: history },
   saves: { label: '저장', mod: saves }
 };
-const NAV = ['dashboard', 'roster', 'schedule', 'standings', 'stats', 'history', 'saves'];
+const NAV = ['dashboard', 'roster', 'front', 'schedule', 'standings', 'stats', 'history', 'saves'];
 
 function parseHash() {
   const [name, ...params] = (location.hash.replace(/^#\/?/, '') || 'dashboard').split('/');

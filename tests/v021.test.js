@@ -285,7 +285,7 @@ describe('감독 투수 운용 성향', () => {
     const s = JSON.parse(JSON.stringify(createNewGame({ seed: 78 })));
     s.version = 2; for (const t of s.teams) t.tactics.hook = 50;
     const m = migrate(s);
-    expect(m.version).toBe(3);
+    expect(m.version).toBeGreaterThanOrEqual(3); // v0.3부터는 이어서 v4까지 변환
     expect(new Set(m.teams.map(t => t.tactics.hook)).size).toBeGreaterThan(3);
   });
 });

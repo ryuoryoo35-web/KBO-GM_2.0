@@ -127,6 +127,14 @@ select { background: var(--bg2); color: var(--text); border: 1px solid var(--lin
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); background: #1e293b; border: 1px solid var(--line2); color: var(--text); padding: 10px 16px; border-radius: 10px; opacity: 0; pointer-events: none; transition: .2s; max-width: 90vw; z-index: 50; box-shadow: 0 8px 30px rgba(0,0,0,.4); }
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+/* 프런트 오피스 (v0.3) */
+.form { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 10px 0; }
+.form label { display: flex; gap: 6px; align-items: center; font-size: .88rem; color: var(--muted); }
+.form input { width: 110px; background: var(--bg2); color: var(--text); border: 1px solid var(--line2); border-radius: 6px; padding: 6px 8px; }
+.form p { flex-basis: 100%; margin: 0; }
+.capbar { height: 10px; background: var(--bg2); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; margin: 8px 0 4px; }
+.capbar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--warn)); }
+input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px; }
 @media (max-width: 640px) {
   html, body { font-size: 13px; }
   .main { padding: 10px; gap: 10px; }
