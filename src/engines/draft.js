@@ -5,7 +5,7 @@ import { clamp } from '../core/rng.js';
 import { ruleValue, DEFAULT_RULES } from '../data/league-rules.js';
 import { AMATEUR_TYPES } from '../data/amateur.js';
 import { estimate, levelOf, scoutingReport } from './scouting.js';
-import { eligibility, entryType, hash01 } from './amateur.js';
+import { eligibility, entryType, hash01, syncAmateurFields } from './amateur.js';
 import { createContract, charge, minSalary, rulesOf } from './contracts.js';
 
 export const draftRules = state => state.rules?.draft || DEFAULT_RULES.draft;
@@ -14,8 +14,8 @@ const curve = x => Math.pow(Math.max(0, x - 35), 2) / 10;
 
 // 구단 전략별 드래프트 성향: now 즉시 전력, fut 미래 가치, risk 불확실성 선호(+)/회피(-), types 선호 유형
 export const DRAFT_STYLE = {
-  contend: { now: 1.0, fut: 0.6, risk: -0.5, types: { four_year_college: 1.08, independent_league: 1.06, international: 1.04 } },
-  balanced: { now: 0.7, fut: 0.8, risk: -0.15, types: {} },
+  contend: { now: 1.0, fut: 0.6, risk: -0.5, types: { four_year_college: 1.08, junior_college: 1.06, independent_league: 1.06, international: 1.04 } },
+  balanced: { now: 0.7, fut: 0.8, risk: -0.15, types: { junior_college: 1.02 } },
   rebuild: { now: 0.35, fut: 1.1, risk: 0.3, types: { high_school: 1.06, early_draft_entry: 1.06 } },
   develop: { now: 0.4, fut: 1.15, risk: 0.35, types: { high_school: 1.07, early_draft_entry: 1.05 } },
   frugal: { now: 0.6, fut: 0.85, risk: -0.25, types: {}, cost: 1.6 }
@@ -114,6 +114,8 @@ export function makePick(state, teamId, aid) {
   if (!el.ok) throw new Error(`${p.name}: 지명할 수 없습니다 (${el.reason}).`);
   if (d.picks.some(x => x.aid === aid)) throw new Error(`${p.name}: 이미 지명된 선수입니다.`);
   pk.aid = aid; pk.type = el.type; pk.name = p.name; pk.pos = p.pos;
+  syncAmateurFields(state, p);
+  if (p.amateur.earlyApplication?.status === 'applied') p.amateur.earlyApplication.status = 'drafted';
   p.amateur.status = 'drafted';
   p.amateur.draftedBy = teamId;
   p.amateur.history.push({ year: d.year, event: `${teamOf(state, teamId).short} ${pk.round}라운드 ${pk.no}순위 지명` });
@@ -167,6 +169,13 @@ export function positionNeed(state, team, p) {
   return f;
 }
 
+/** 유형별 한 구단 지명 비율 상한(이를 넘으면 감점, 금지는 아님. 게임 AI 기준) */
+export const TYPE_SHARE_CAP = { high_school: 0.7, junior_college: 0.3, four_year_college: 0.4, early_draft_entry: 0.25, independent_league: 0.35, international: 0.2 };
+/** 육성 자원 부족도 0~1: 24세 이하 선수가 적을수록 크다 */
+export function farmThinness(state, team) {
+  const young = [...team.roster, ...(team.devRoster || [])].map(id => state.players[id]).filter(p => p && !p.retired && p.age <= 24).length;
+  return clamp((14 - young) / 10, 0, 1);
+}
 /** 지명 가치: 자기 구단 스카우팅 추정치 기반. 종합 능력만이 아니라 전략·필요도·잠재력·성장·부상·계약 요구·유형 선호를 반영 */
 export function draftValue(state, team, p) {
   const lv = levelOf(team, p.id);
@@ -183,7 +192,15 @@ export function draftValue(state, team, p) {
   const type = entryType(state, p);
   v *= style.types[type] || 1;
   if (type === 'early_draft_entry') v *= 1 + style.risk * 0.06; // 얼리 드래프트: 불확실성을 어떻게 보느냐
-  v *= positionNeed(state, team, p);
+  // 육성 자원이 부족한 구단: 성장 가능성·포지션 필요를 더 크게 본다
+  const thin = farmThinness(state, team);
+  if (thin > 0 && est.growth != null) v += (est.growth - 50) * 0.06 * thin;
+  const need = positionNeed(state, team, p);
+  v *= thin > 0 ? 1 + (need - 1) * (1 + thin) : need;
+  // 한 유형 과다 지명 방지: 이번 드래프트에서 같은 유형을 많이 뽑았으면 감점
+  const sameType = (state.draft?.picks || []).filter(x => x.teamId === team.id && x.aid && x.type === type).length;
+  const cap = Math.max(2, Math.ceil(((state.draft?.rounds ?? 11) * (TYPE_SHARE_CAP[type] ?? 0.6))));
+  if (sameType >= cap) v *= Math.pow(0.88, sameType - cap + 1);
   // 계약 요구: 남은 신인 예산 대비 부담
   const fund = rookieFund(state, team);
   const ask = rookieAsk(state, p, { no: Math.max(1, (state.draft?.cursor || 0) + 1), round: currentPick(state)?.round || 1, inRound: currentPick(state)?.inRound || 1 });
@@ -240,7 +257,7 @@ function finishDraft(state) {
   delete d._topValue;
   state.draftHistory ||= {};
   state.draftHistory[d.year] = {
-    year: d.year, order: d.order.slice(), poolSize: d.poolSize,
+    year: d.year, order: d.order.slice(), poolSize: d.poolSize, strategies: Object.fromEntries(state.teams.map(t => [t.id, t.strategy])),
     picks: d.picks.map(x => ({ no: x.no, round: x.round, inRound: x.inRound, teamId: x.teamId, origTeamId: x.origTeamId, aid: x.aid, name: x.name || null, pos: x.pos || null, type: x.type || null, passed: x.passed, status: x.aid ? 'pending' : 'passed', bonus: null }))
   };
 }
@@ -320,6 +337,8 @@ export function signRookie(state, teamId, aid, { bonus = 0, dev = false } = {}) 
   const startYear = year + 1;
   const dr = draftRules(state);
   const sg = state.draft?.signings?.[aid];
+  if (p.amateur.status === 'active') syncAmateurFields(state, p); // 육성 선수(미지명)는 계약 시점 값으로
+  const careerType = p.amateur.amateurCareerType;
   delete state.amateurs[aid];
   state.players[aid] = p;
   p.amateur.status = 'signed';
@@ -331,9 +350,13 @@ export function signRookie(state, teamId, aid, { bonus = 0, dev = false } = {}) 
   p.serviceYears = 0; p.faService = 0; p.regDays = 0; p.faCount = 0;
   p.career = p.career || [];
   p.devPlayer = dev;
-  p.education = p.amateur.level === 'college' && p.amateur.grade >= 4 ? '대졸' : '고졸';
+  const a = p.amateur;
+  p.education = AMATEUR_TYPES[careerType]?.education ?? (a.level === 'college' && a.grade >= 4 ? '대졸' : '고졸');
+  a.amateurCareerType = careerType;
+  a.graduationStatus = a.graduationStatus === 'expected' ? 'graduated' : a.graduationStatus === 'enrolled' ? 'left_early' : a.graduationStatus;
+  if (a.earlyApplication && ['applied', 'drafted'].includes(a.earlyApplication.status)) a.earlyApplication.status = 'signed';
   p.teamHistory = [{ year, from: null, to: teamId, how: dev ? '육성 선수 입단' : '신인 드래프트 입단' }];
-  p.draft = sg ? { year, round: sg.round, no: sg.no, teamId, bonus, type: state.draftHistory?.[year]?.picks.find(x => x.aid === aid)?.type || entryType(state, p) } : { year, round: null, no: null, teamId, bonus: 0, type: 'undrafted' };
+  p.draft = sg ? { year, round: sg.round, no: sg.no, teamId, bonus, type: state.draft?.picks?.find(x => x.aid === aid)?.type || state.draftHistory?.[year]?.picks.find(x => x.aid === aid)?.type || careerType || entryType(state, p) } : { year, round: null, no: null, teamId, bonus: 0, type: 'undrafted' };
   const years = ruleValue(dr.rookieContractYears) || 1;
   const c = createContract(state, { playerId: aid, teamId, type: dev ? 'develop' : 'rookie', startYear, years, aav: minSalary(state, startYear), signingBonus: bonus, origin: dev ? 'develop' : 'draft', note: dev ? '육성 선수 계약' : `${year} 신인 드래프트 ${sg?.round}라운드` });
   if (bonus) charge(state, teamId, 'bonus', bonus, `${p.name} 신인 계약금`, { year: state.year });

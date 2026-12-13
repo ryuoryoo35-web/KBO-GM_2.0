@@ -347,7 +347,8 @@ export function settleSeasonContracts(state, { postseasonTeams = [], awardWinner
 export function faRequiredSeasons(state, p) {
   const fa = rulesOf(state).fa;
   if ((p.faCount || 0) > 0) return (p.faServiceAtLast || 0) + ruleValue(fa.requalifySeasons);
-  return p.education === '대졸' ? fa.seasonsCollege : fa.seasonsHighSchool;
+  const edu = p.education === '전문대졸' ? ruleValue((state.rules?.draft || DEFAULT_RULES.draft).juniorCollegeFaAs ?? DEFAULT_RULES.draft.juniorCollegeFaAs) : p.education;
+  return edu === '대졸' ? fa.seasonsCollege : fa.seasonsHighSchool;
 }
 export function faEligible(state, p) {
   if (!p || p.foreign || p.retired) return false;

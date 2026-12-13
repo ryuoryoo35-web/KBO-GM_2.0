@@ -1,4 +1,5 @@
 // 로스터(1군·2군·부상자)와 선수 상세
+import { careerBlock } from './amateur-career.js';
 import { esc, teamChip, playerLink, bar, r, table, money } from './dom.js';
 import { userTeam, getTeam } from '../core/game-state.js';
 import { POS_KO, defenseAt, FIELD_POSITIONS, PITCH_KO, BAT_DIRECTIONS, growthStage } from '../engines/player.js';
@@ -137,6 +138,7 @@ function youthBlock(s, p) {
       ? table(['연도', '팀', '경기', '선발', '승', '패', '이닝', 'ERA', '삼진', '볼넷'], rows.filter(x => x.pit).map(x => [x.year + (x.cur ? '*' : ''), teamChip(getTeam(s, x.teamId)), x.pit.g, x.pit.gs, x.pit.w, x.pit.l, ipString(x.pit.outs), x.pit.outs ? fmt2(x.pit.er * 27 / x.pit.outs) : '-', x.pit.so, x.pit.bb]), 'num-tbl')
       : table(['연도', '팀', '경기', '타석', '타율', '홈런', '타점', '볼넷', '삼진'], rows.filter(x => x.bat).map(x => [x.year + (x.cur ? '*' : ''), teamChip(getTeam(s, x.teamId)), x.bat.g, x.bat.pa, fmt3(x.bat.h / Math.max(1, x.bat.ab)), x.bat.hr, x.bat.rbi, x.bat.bb, x.bat.so]), 'num-tbl')));
   }
+  if (p.amateur) parts.push(`<details><summary class="small">아마추어 경력 · 유형별 기록</summary>${careerBlock(p)}</details>`);
   return parts.length ? `<section class="card"><h3>입단·육성</h3>${parts.join('')}</section>` : '';
 }
 

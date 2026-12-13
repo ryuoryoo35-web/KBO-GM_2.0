@@ -8,6 +8,7 @@ import { act } from './store.js';
 import { AMATEUR_TYPES, DEV_TYPES, REGIONS, TYPE_ORDER } from '../data/amateur.js';
 import { RULE_SOURCES, ruleValue } from '../data/league-rules.js';
 import { eligibility, entryType } from '../engines/amateur.js';
+import { LEVEL_KO, careerBlock, schoolLine } from './amateur-career.js';
 import { scoutingReport, levelOf, SCOUT_LEVELS, SCOUT_ACTIONS, KEY_KO, keyList, scoutCost, scoutAmateur, scoutRegion, daysToDraft, gradeOf, resetScoutingYear } from '../engines/scouting.js';
 import { currentPick, makePick, passPick, runUntilUser, rookieFund, draftRules, picksOwnedBy, pickLabel, isDraftDue, devCandidates } from '../engines/draft.js';
 import { userStartDraft, userFinishDraftAuto, userRookieOffer, userGiveUpRookie } from '../core/youth.js';
@@ -18,7 +19,7 @@ const ui = { type: 'all', pos: 'all', sort: 'mine', known: false, lastResult: {}
 const STATUS_KO = { upcoming: '예정', live: '진행 중', done: '종료' };
 const SIGN_KO = { pending: '협상 중', signed: '계약 완료', refused: '계약 무산', passed: '지명 포기' };
 const typeKo = t => (t ? AMATEUR_TYPES[t]?.label || t : '-');
-const levelKo = { high_school: '고교', college: '대학', independent: '독립리그', international: '해외' };
+const levelKo = LEVEL_KO;
 const hand = p => `${p.throws === 'L' ? '좌' : '우'}투${p.bats === 'L' ? '좌' : p.bats === 'S' ? '양' : '우'}타`;
 const findPlayer = (s, id) => s.amateurs?.[id] || s.players[id];
 const plink = p => `<a href="#/draft/player/${esc(p.id)}" class="plink">${esc(p.name)}</a>`;
@@ -104,7 +105,7 @@ function poolRows(s, t, list) {
     const e = rep.est;
     const a = p.amateur;
     const st = a.status === 'drafted' ? `<span class="tag">${esc(getTeam(s, a.draftedBy)?.short)} 지명</span>` : a.proIntent < 35 ? '<span class="neg small">진학 고려</span>' : '<span class="muted small">진출 희망</span>';
-    return [plink(p), p.age, esc(typeKo(entryType(s, p) || (a.status === 'drafted' ? s.draft.picks.find(x => x.aid === p.id)?.type : null))), `<small>${esc(a.schoolName)}</small>`, esc(POS_KO[p.pos]), hand(p),
+    return [plink(p), p.age, esc(typeKo(entryType(s, p) || (a.status === 'drafted' ? s.draft.picks.find(x => x.aid === p.id)?.type : null))), `<small>${schoolLine(p)}</small>`, esc(POS_KO[p.pos]), hand(p),
       e ? r(e.ovr) : '<span class="muted">?</span>', e ? `${r(e.potential)} <small class="muted">${gradeOf(e.potential)}</small>` : '<span class="muted">?</span>',
       `${SCOUT_LEVELS[rep.level]}${rep.level ? ` <small class="muted">${rep.confidence}%</small>` : ''}`, esc(rep.growthLabel || '-'), rep.expectedPick ?? '-', st];
   });
@@ -163,12 +164,12 @@ function playerView(s, aid) {
   <section class="card">
     <h2>${esc(p.name)} <span class="tag">${esc(typeKo(el.type || entryType(s, p)))}</span> ${a.status === 'drafted' ? `<span class="tag">${esc(getTeam(s, a.draftedBy)?.short)} 지명</span>` : ''}</h2>
     <p>${esc(POS_KO[p.pos])} · ${p.age}세 · ${hand(p)} · ${p.heightCm}cm ${p.weightKg}kg · ${esc(a.region)} · ${esc(a.schoolName)}${a.highSchool && a.highSchool !== a.schoolName ? ` (출신 고교 ${esc(a.highSchool)})` : ''}</p>
-    <p class="small">${a.level === 'college' ? `대학 ${a.grade}학년 (${a.enrollYear}년 입학)` : a.level === 'high_school' ? `고교 ${a.grade}학년` : esc(levelKo[a.level])} · 드래프트 자격: ${el.ok ? '<b>있음</b>' : `<span class="muted">${esc(el.reason)}</span>`}${a.applied ? ' · <b>얼리 드래프트 신청</b>' : ''}</p>
+    <p class="small">${a.level === 'college' || a.level === 'junior_college' ? `${esc(levelKo[a.level])} ${a.grade}학년 (${a.enrollYear}년 입학)` : a.level === 'high_school' ? `고교 ${a.grade}학년` : esc(levelKo[a.level])} · 드래프트 자격: ${el.ok ? '<b>있음</b>' : `<span class="muted">${esc(el.reason)}</span>`}${a.applied ? ' · <b>얼리 드래프트 신청</b>' : ''}</p>
     <p class="small">프로 진출 의사: ${a.proIntent >= 70 ? '강함' : a.proIntent >= 40 ? '보통' : '약함(진학·해외 고려)'} · 성격: ${lv >= 2 ? esc(p.personality) : '<span class="muted">관찰 필요</span>'}</p>
     ${myTurn ? `<div class="actions"><button class="btn primary" data-pick="${esc(aid)}">이 선수 지명</button></div>` : ''}
     ${resultBox('player')}
   </section>
-  ${signed ? `<section class="card"><p>프로 계약을 마친 선수입니다. <a href="#/player/${esc(aid)}">선수 화면</a>에서 실제 능력치를 확인하세요.</p></section>` : `
+  ${signed ? `<section class="card"><p>프로 계약을 마친 선수입니다. <a href="#/player/${esc(aid)}">선수 화면</a>에서 실제 능력치를 확인하세요.</p><h3>아마추어 경력</h3>${careerBlock(p)}</section>` : `
   <div class="grid2">
     <section class="card"><h3>스카우팅 보고서 <small class="muted">${SCOUT_LEVELS[lv]}${lv ? ` · 신뢰도 ${rep.confidence}%` : ''}</small></h3>
       ${lv ? `<div class="kpis">
@@ -192,8 +193,10 @@ function playerView(s, aid) {
       <p class="muted small">추정치는 오차를 포함합니다. 조사 단계가 높을수록, 해당 분야 스카우트 능력이 좋을수록 오차가 줄어듭니다. 예산은 정확도와 발견 범위를 높일 뿐 선수의 실제 재능을 바꾸지 않습니다.</p>
     </section>
     <section class="card"><h3>아마추어 경력</h3>
+      ${careerBlock(p)}
+      <h4>경력 이력</h4>
       <ul class="list small">${(a.history || []).map(h => `<li>${h.year} · ${esc(h.event)}</li>`).join('')}</ul>
-      <h4>아마추어 기록 <small class="muted">(가상 기록)</small></h4>
+      <h4>최근 시즌 기록 <small class="muted">(가상 기록)</small></h4>
       ${statRows.length ? table(p.isPitcher ? ['연도', '소속', '경기', '이닝', 'ERA', '삼진', '볼넷', '승'] : ['연도', '소속', '경기', '타석', '타율', '홈런', '볼넷', '삼진', '도루'], statRows, 'num-tbl') : '<p class="muted">기록 없음</p>'}
       ${lv >= 2 && (p.injuryHistory || []).length ? `<h4>부상 이력</h4><ul class="list small">${p.injuryHistory.map(h => `<li>${h.year} ${esc(h.name)} (${h.days}일)</li>`).join('')}</ul>` : ''}
     </section>

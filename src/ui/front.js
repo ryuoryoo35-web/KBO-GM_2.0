@@ -6,7 +6,7 @@ import { userTeam, getTeam } from '../core/game-state.js';
 import { POS_KO } from '../engines/player.js';
 import { act } from './store.js';
 import {
-  CONTRACT_TYPES, CONTRACT_STATUS, STRATEGIES, contractOf, salaryIn, yearsLeft, remainingGuaranteed, faEligible, faExpectedYear,
+  CONTRACT_TYPES, CONTRACT_STATUS, STRATEGIES, contractOf, salaryIn, yearsLeft, remainingGuaranteed, faEligible, faExpectedYear, faRequiredSeasons,
   faGrade, financeSummary, marketValue, releasePreview, perfScore, careerSummary, contractYear, rulesOf, capPayroll, minSalary
 } from '../engines/contracts.js';
 import { playerAsk, RESULT_KO, teamPower, expectedRole } from '../engines/negotiation.js';
@@ -75,7 +75,7 @@ function contractsView(s) {
     return [playerLink(p, p.foreign ? ' <small class="tag">외</small>' : ''), pos(p), p.age, r(p.ovr), typeTag(active ? c : null),
       active ? money(salaryIn(c, year) || salaryIn(c, c.startYear)) : '<span class="muted">미계약</span>', active ? `${c.startYear}~${c.endYear}` : '-', active ? `${yearsLeft(s, c)}년` : '-',
       active ? money(c.totalValue) : '-', active ? money(remainingGuaranteed(s, c)) : '-',
-      p.foreign ? '<span class="muted">해당 없음</span>' : faEligible(s, p) ? '<b>자격 보유</b>' : `${faExpectedYear(s, p)}년 후 (${p.faService}/${p.education === '대졸' ? rulesOf(s).fa.seasonsCollege : rulesOf(s).fa.seasonsHighSchool}시즌)`,
+      p.foreign ? '<span class="muted">해당 없음</span>' : faEligible(s, p) ? '<b>자격 보유</b>' : `${faExpectedYear(s, p)}년 후 (${p.faService}/${faRequiredSeasons(s, p)}시즌)`,
       `<a href="#/front/contract/${esc(p.id)}">상세</a>`];
   });
   const mk = m(s);
