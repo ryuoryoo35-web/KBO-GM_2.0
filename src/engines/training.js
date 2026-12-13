@@ -50,7 +50,7 @@ export function setTraining(state, teamId, pid, program, intensity) {
 /** 시설 수준(20~80): 재정 수준 기반 초기값 */
 export function initFacilities(team) {
   if (team.facilities) return team.facilities;
-  const base = team.wealth === 'HIGH' ? 62 : team.wealth === 'LOW' ? 42 : 52;
+  const base = team.wealth === 'HIGH' ? 57 : team.wealth === 'LOW' ? 47 : 52;
   const j = Math.round((hash01(team.id, 'fac') - 0.5) * 12);
   team.facilities = { training: clamp(base + j, 20, 80), medical: clamp(base - j, 20, 80) };
   return team.facilities;

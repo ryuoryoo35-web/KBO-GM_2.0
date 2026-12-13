@@ -277,13 +277,51 @@ export function youthOffseason(state) {
   progressAmateurs(state);
   for (const t of state.teams) {
     for (const id of [...t.roster, ...(t.devRoster || [])]) conversionExperience(state.players[id]);
-    if (t.id !== state.userTeamId) aiDevelopmentPlan(state, t);
+    if (t.id !== state.userTeamId) { reviewStrategy(state, t); aiDevelopmentPlan(state, t); }
     t.squadLocks = {};
     autoAssignSquads(t, state.players);
   }
   state.youthOffseasonYear = state.year;
   saveYouthRng(state, rng);
 }
+
+/**
+ * AI 구단 운영 방향 재검토(오프시즌). 드래프트·육성으로 전력이 순환하도록:
+ * - 리빌딩 구단: 3년 이상 리빌딩했고 1군 전력이 리그 중간 이상이 되었거나, 5년이 지나면 '균형'으로 전환
+ * - 윈나우·균형 구단: 2년 연속 하위 3위 + 1군 평균 나이 29.5세 이상이면 '리빌딩'으로 전환
+ * - 균형 구단: 2년 연속 상위 3위면 '윈나우'로 전환
+ * - 재정 안정형(frugal)·육성형(develop)은 구단 정체성으로 유지. 전환 후 3년간 유지. 사용자 구단은 대상 아님
+ * (게임 AI 규칙. 실제 구단 운영 사례를 옮긴 것이 아님)
+ */
+export function reviewStrategy(state, t) {
+  if (t.id === state.userTeamId || t.strategy === 'frugal' || t.strategy === 'develop') return null;
+  t.strategySince ??= state.year - 3;
+  if (state.year - t.strategySince < 3) return null;
+  const seasons = (state.history?.seasons || []).slice(-2);
+  const rankOf = (season) => {
+    const st = [...season.standings].sort((a, b) => (b.w / Math.max(1, b.w + b.l)) - (a.w / Math.max(1, a.w + a.l)));
+    return st.findIndex(r => r.teamId === t.id) + 1;
+  };
+  const ranks = seasons.map(rankOf);
+  const n = state.teams.length;
+  const first = t.roster.map(id => state.players[id]).filter(p => p && !p.retired && p.squad === '1군');
+  const age = first.reduce((a, p) => a + p.age, 0) / Math.max(1, first.length);
+  const ovrOf = team => { const f = team.roster.map(id => state.players[id]).filter(p => p && !p.retired && p.squad === '1군'); return f.reduce((a, p) => a + p.ovr, 0) / Math.max(1, f.length); };
+  const ovrRank = [...state.teams].sort((a, b) => ovrOf(b) - ovrOf(a)).findIndex(x => x.id === t.id) + 1;
+  let next = null;
+  if (t.strategy === 'rebuild') {
+    if (ovrRank <= Math.ceil(n / 2) || state.year - t.strategySince >= 5) next = 'balanced';
+  } else if (ranks.length === 2 && ranks.every(r => r > n - 3) && age >= 29.5) next = 'rebuild';
+  else if (t.strategy === 'balanced' && ranks.length === 2 && ranks.every(r => r <= 3)) next = 'contend';
+  if (!next || next === t.strategy) return null;
+  (t.strategyHistory ||= []).push({ year: state.year, from: t.strategy, to: next });
+  if (t.strategyHistory.length > 10) t.strategyHistory.shift();
+  t.strategy = next;
+  t.strategySince = state.year;
+  news(state, `${t.name}, 구단 운영 방향을 '${STRATEGY_KO[next] || next}'(으)로 전환`, t.id);
+  return next;
+}
+const STRATEGY_KO = { rebuild: '리빌딩', balanced: '균형', contend: '윈나우' };
 
 /**
  * AI 오프시즌 선수단 정리: (보유 한도 - 입단 예정 신인 - 여유 3명)까지 가치가 낮은 선수부터 정리.

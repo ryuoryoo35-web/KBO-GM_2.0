@@ -84,7 +84,7 @@ export function applyDevType(rng, p, key) {
 export function shiftPotential(p, shift) {
   if (!shift) return;
   // 최소 성장 여유(MIN_ROOM)는 남긴다: 잠재력을 일괄로 깎아 현재=한계인 '성장 없는 신인'이 몰리지 않게
-  const MIN_ROOM = 2;
+  const MIN_ROOM = clamp(22 - p.age, 2, 5); // 어린 선수일수록 최소 여유를 조금 더
   p.potential = Math.max(p.ovr + MIN_ROOM, p.potential + shift);
   for (const k of Object.keys(p.potRatings || {})) { const c = ratingOf(p, k); p.potRatings[k] = Math.max(Math.min(99, c + MIN_ROOM - 1), p.potRatings[k] + shift); }
   if (p.potVelo != null) p.potVelo = Math.max(p.pitch.velocity, p.potVelo + Math.round(shift * 0.3));
@@ -125,7 +125,9 @@ export function generateAmateur(state, rng, { level, grade, year, region = null,
   applyDevType(rng, p, rng.weighted(DEV_TYPE_WEIGHTS));
   const reg = region || rng.pick(REGIONS);
   const schoolKey = level === 'college' ? 'four_year_college' : level === 'independent' ? 'independent_league' : level;
-  shiftPotential(p, POT_SHIFT[schoolKey] ?? -6);
+  // 상위 재능일수록 보정을 약하게(최상위 지명의 가치 유지 → 하위 팀이 드래프트로 전력을 되찾을 수 있음), 하위 재능은 강하게
+  const z = (q - t.quality[0]) / t.quality[1];
+  shiftPotential(p, Math.round((POT_SHIFT[schoolKey] ?? -6) * clamp(1.1 - 0.3 * z, 0.35, 1.5)));
   p.amateur = {
     level, grade, region: reg,
     schoolName: schoolNameFor(rng, schoolKey, reg),
