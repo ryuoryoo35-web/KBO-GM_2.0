@@ -72,7 +72,7 @@ export function applyBoxToStats(state, box, statsTarget = state.seasonStats) {
     }
     for (const p of side.pitchers) {
       const s = statsTarget === state.seasonStats ? statLine(state, p.id, side.teamId) : (statsTarget[p.id] ||= { teamId: side.teamId, bat: emptyBatStats(), pit: emptyPitStats() });
-      const { id, ...nums } = p;
+      const { id, ent, ...nums } = p;
       addInto(s.pit, nums);
       s.pit.g += 1;
       if (p.gs && side.pitchers.length === 1) { s.pit.cg += 1; if (p.r === 0) s.pit.sho += 1; }
@@ -122,7 +122,7 @@ function postGame(state, box, rng, date) {
 }
 
 /** 하루 경과: 피로 회복, 컨디션 변화, 재활 진행 */
-function dailyRecovery(state, rng) {
+export function dailyRecovery(state, rng) {
   const healed = [];
   const dayNo = state.dayNo || 0;
   for (const p of Object.values(state.players)) {

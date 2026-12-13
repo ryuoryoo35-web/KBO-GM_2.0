@@ -2,6 +2,7 @@
 import { createRng } from './rng.js';
 import { TEAM_PRESETS } from '../data/teams.js';
 import { generatePlayer } from '../engines/player.js';
+import { developPlayer } from '../engines/development.js';
 import { autoAssignSquads } from '../engines/ai.js';
 import { buildSchedule } from './season.js';
 
@@ -33,20 +34,35 @@ export function createTeam(preset, rng) {
   };
 }
 
+/**
+ * 초기 선수 생성: 21세로 만든 뒤 성장·노화 모델(developPlayer)로 목표 나이까지 진행한다.
+ * v0.2까지는 나이와 무관하게 전성기 수준으로 생성해 32세 이상 선수(특히 투수)가 성장 모델의 정상 상태보다 강했고,
+ * 이들이 몇 시즌에 걸쳐 노화·은퇴하면서 리그 투수력이 타격보다 빨리 떨어져 득점이 시즌마다 늘어났다.
+ */
+export const INITIAL_BASE_AGE = 21;
+export function generateAgedPlayer(rng, opt) {
+  const age = opt.age ?? rng.int(20, 35);
+  if (age <= INITIAL_BASE_AGE) return generatePlayer(rng, { ...opt, age });
+  const p = generatePlayer(rng, { ...opt, age: INITIAL_BASE_AGE });
+  while (p.age < age) developPlayer(rng, p, { playing: 0.7 });
+  p.serviceYears = Math.max(0, age - 21 - rng.int(0, 3));
+  return p;
+}
+
 /** 구단 로스터 생성 */
 export function populateRoster(team, state, rng, used) {
   ROSTER_TEMPLATE.forEach((pos, i) => {
     // 앞쪽(주전급)일수록 능력 보정 ↑
     const tier = i < 24 ? (pos === 'SP' ? (i < 5 ? 3 : -3) : (i < 14 ? 2 : -4)) : 0;
     const q = team.strength + tier + (i >= 24 ? (((i - 24) % 3 === 0) ? 2.5 : -2.5) : 0);
-    const p = generatePlayer(rng, { pos, quality: q, used });
+    const p = generateAgedPlayer(rng, { pos, quality: q, used });
     p.teamId = team.id;
     state.players[p.id] = p;
     team.roster.push(p.id);
   });
   // 외국인 선수 3명 (투수 2 + 타자 1): 상위권 능력
   for (const pos of ['SP', 'SP', rng.pick(['1B', 'LF', 'RF', '3B'])]) {
-    const p = generatePlayer(rng, { pos, quality: team.strength + 6, foreign: true, used, age: rng.int(26, 33) });
+    const p = generateAgedPlayer(rng, { pos, quality: team.strength + 6, foreign: true, used, age: rng.int(26, 33) });
     p.teamId = team.id;
     p.salary = rng.int(80, 150) * 1000;
     state.players[p.id] = p;

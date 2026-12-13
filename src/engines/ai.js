@@ -135,7 +135,10 @@ export function gamePlan(team, players, sp, oppThrows, dayNo = null) {
   const lineup = buildLineup(team, players, oppThrows);
   const d = team.depth;
   const avail = d.bullpen.filter(id => id !== sp && relieverAvailable(players[id], dayNo));
-  return { team, lineup, sp, bullpen: avail, closer: d.closer, setup: d.setup, tactics: team.tactics || {} };
+  // 벤치: 선발 라인업에 들지 않은 1군 야수(부상 제외) — 대타·대주자 후보
+  const inLineup = new Set(lineup.map(l => l.id));
+  const bench = team.roster.filter(id => { const p = players[id]; return p && !p.isPitcher && p.squad === '1군' && healthy(p) && !inLineup.has(id); });
+  return { team, lineup, bench, sp, bullpen: avail, closer: d.closer, setup: d.setup, tactics: team.tactics || {} };
 }
 
 export { FIELD_POSITIONS };

@@ -47,7 +47,7 @@ function lineScore(s, box) {
 }
 
 function batterTable(s, side) {
-  const rows = side.batters.map(l => [l.order, playerLink(s.players[l.id]), POS_KO[l.pos] || l.pos, l.pa, l.ab, l.r, l.h, l.d2, l.d3, l.hr, l.rbi, l.bb, l.so, l.sb, fmt3(avg(seasonOf(s, l.id)))]);
+  const rows = side.batters.map(l => [l.ph || l.pr ? '' : l.order, (l.ph ? '<small class="muted">대타</small> ' : l.pr ? '<small class="muted">대주자</small> ' : '') + playerLink(s.players[l.id]), POS_KO[l.pos] || l.pos, l.pa, l.ab, l.r, l.h, l.d2, l.d3, l.hr, l.rbi, l.bb, l.so, l.sb, fmt3(avg(seasonOf(s, l.id)))]);
   const sum = k => side.batters.reduce((a, l) => a + l[k], 0);
   rows.push(['', `<b>합계</b> <span class="muted small">잔루 ${side.lob ?? '-'}</span>`, '', sum('pa'), sum('ab'), sum('r'), sum('h'), sum('d2'), sum('d3'), sum('hr'), sum('rbi'), sum('bb'), sum('so'), sum('sb'), '']);
   return table(['#', '타자', '포지션', '타석', '타수', '득점', '안타', '2루타', '3루타', '홈런', '타점', '볼넷', '삼진', '도루', '시즌타율'], rows, 'num-tbl');
@@ -60,7 +60,8 @@ function pitcherTable(s, side) {
 }
 
 const RES_KO = { kl: '루킹 삼진', ks: '헛스윙 삼진', bb: '볼넷', ibb: '고의4구', hbp: '사구', sh: '희생번트', sf: '희생플라이', fc: '야수선택', '1b': '안타', '2b': '2루타', '3b': '3루타', hr: '홈런', roe: '실책 출루', gidp: '병살타', go: '땅볼 아웃', fo: '뜬공 아웃', lo: '직선타 아웃', po: '내야 뜬공', interrupted: '타석 중 이닝 종료' };
-const MID_KO = { SB: '도루', CS: '도루사', PK: '견제사', WP: '폭투', PB: '포일', OOB: '주루사' };
+const MID_KO = { SB: '도루', CS: '도루사', PK: '견제사', WP: '폭투', PB: '포일', OOB: '주루사', PR: '대주자' };
+const HNR_KO = { advance: '히트앤런 진루', hit: '히트앤런 안타', doubled: '히트앤런 귀루 실패', ksCs: '히트앤런 삼진·도루사', cs: '히트앤런 도루사', sb: '히트앤런 주자 진루', foul: '히트앤런 파울', other: '히트앤런' };
 const BB_KO = { gb: '땅볼', ld: '라인드라이브', fb: '뜬공', pu: '팝플라이' };
 const basesTxt = b => { const on = [0, 1, 2].filter(i => b[i]).map(i => i + 1); return on.length === 3 ? '만루' : on.length ? on.join('·') + '루' : '-'; };
 
@@ -71,7 +72,7 @@ function paLog(s, box) {
   const rows = box.pas.map(pa => [
     `${pa.inn}${pa.top ? '초' : '말'}`, name(pa.bat), name(pa.pit), `${pa.outs}아웃 ${basesTxt(pa.bases)}`,
     `<code>${esc(pa.seq || '')}</code>`,
-    esc(RES_KO[pa.res] || pa.res) + ((pa.mid || []).length ? ` <span class="muted small">(${pa.mid.map(m => MID_KO[m.type] || m.type).join(', ')})</span>` : ''),
+    esc(RES_KO[pa.res] || pa.res) + (pa.hnr ? ` <span class="tag">${esc(HNR_KO[pa.hnr] || '히트앤런')}</span>` : '') + ((pa.mid || []).length ? ` <span class="muted small">(${pa.mid.map(m => MID_KO[m.type] || m.type).join(', ')})</span>` : ''),
     pa.bb ? `${BB_KO[pa.bb.type] || pa.bb.type} ${pa.bb.ev}km/h · ${pa.bb.la}° · ${pa.bb.dist ? pa.bb.dist + 'm' : '-'}` : '',
     `${pa.after.score[0]}:${pa.after.score[1]}`
   ]);

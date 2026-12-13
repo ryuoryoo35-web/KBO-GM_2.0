@@ -35,7 +35,7 @@ const WIND_KO = { none: '무풍', out: '외야 방향', in: '홈 방향', cross:
 export const weatherText = w => (w.desc === '돔' ? '돔구장' : `${w.desc} ${w.temp}℃ · ${WIND_KO[w.wind]}${w.windSpeed ? ` ${w.windSpeed}m/s` : ''}`);
 
 function newBatLine(id, pos, order) {
-  return { id, pos, order, pa: 0, ab: 0, r: 0, h: 0, d2: 0, d3: 0, hr: 0, rbi: 0, bb: 0, ibb: 0, so: 0, kl: 0, hbp: 0, sf: 0, sh: 0, sb: 0, cs: 0, pk: 0, oob: 0, gidp: 0, e: 0, pb: 0 };
+  return { id, pos, order, ph: 0, pr: 0, pa: 0, ab: 0, r: 0, h: 0, d2: 0, d3: 0, hr: 0, rbi: 0, bb: 0, ibb: 0, so: 0, kl: 0, hbp: 0, sf: 0, sh: 0, sb: 0, cs: 0, pk: 0, oob: 0, gidp: 0, e: 0, pb: 0 };
 }
 function newPitLine(id, gs) {
   return { id, gs: gs ? 1 : 0, outs: 0, bf: 0, h: 0, r: 0, er: 0, bb: 0, so: 0, kl: 0, hr: 0, hbp: 0, wp: 0, pko: 0, pitches: 0, w: 0, l: 0, sv: 0, hld: 0, bs: 0 };
@@ -89,7 +89,11 @@ export function simulateGame(cfg) {
       bat: s.lineup.map((l, i) => newBatLine(l.id, l.pos, i + 1)), defense,
       pitcher: s.sp, pitLines: [newPitLine(s.sp, true)], apps: [{ id: s.sp, entryLead: 0, entryRunners: 0, blown: false, starter: true, saveOpp: false, faced: {} }],
       bullpen: (s.bullpen || []).filter(id => id !== s.sp && P(id) && !P(id).injury), closer: s.closer, setup: s.setup || [],
-      runs: 0, hits: 0, errors: 0, line: [], lob: 0, timesFaced: {}
+      runs: 0, hits: 0, errors: 0, line: [], lob: 0, timesFaced: {},
+      // 벤치(대타·대주자 후보)와 이미 출전한 선수(교체되어 나간 선수는 재출전 불가)
+      bench: (s.bench || []).filter(id => P(id) && !P(id).injury && !s.lineup.some(l => l.id === id)),
+      used: new Set(s.lineup.map(l => l.id)), subs: [],
+      hnr: { att: 0, advance: 0, hit: 0, doubled: 0, ksCs: 0, cs: 0, sb: 0, foul: 0, other: 0 }
     };
   };
   const away = mkSide(cfg.away, 'away');
@@ -141,7 +145,9 @@ export function simulateGame(cfg) {
     const app = curApp(fs);
     const pl = curPitLine(fs);
     const lim = pitchLimit(p, app.starter);
-    const pen = fatiguePenalty(pl.pitches, lim, p.fatigue || 0);
+    // 구원투수는 짧은 이닝 전력투구: 한계 투구수 전까지 구위·제구 소폭 보정(선발과 같은 능력치라도 불펜에서 조금 더 강함)
+    const relief = !app.starter && pl.pitches < lim ? 1.5 : 0;
+    const pen = fatiguePenalty(pl.pitches, lim, p.fatigue || 0) - relief;
     const cond = ((p.condition ?? 100) - 100) * 0.1;
     const late = inning >= 7 && Math.abs(leadOf(fs)) <= 2;
     const clutch = (late || bases[1] || bases[2]) ? (p.pitch.clutch - 50) * 0.12 : 0;
@@ -176,8 +182,9 @@ export function simulateGame(cfg) {
     const runners = bases.filter(Boolean).length;
     const lead = leadOf(fs);
     fs.pitcher = id;
-    fs.pitLines.push(newPitLine(id, false));
-    fs.apps.push({ id, entryLead: lead, entryRunners: runners, blown: false, starter: false, entryInning: inning, entryOuts: outs, saveOpp: isSaveSituation(lead, runners) && inning >= 6, faced: {} });
+    const nl = newPitLine(id, false); nl.ent = [inning, lead, runners, outs]; // 등판 상황: 이닝·리드·주자 수·아웃 (분석용, 합산 제외)
+    fs.pitLines.push(nl);
+    fs.apps.push({ id, entryLead: lead, entryRunners: runners, blown: false, starter: false, entryInning: inning, entryOuts: outs, saveOpp: isSaveSituation(lead, runners), faced: {} }); // 공식 규칙: 이닝과 무관하게 세이브 상황에서 등판한 구원투수
     say(`투수 교체: ${P(id).name}${why ? ` (${why})` : ''}`);
   }
   const relieverScore = (id, vsHand) => {
@@ -213,6 +220,8 @@ export function simulateGame(cfg) {
     } else {
       if (atInningStart && pl.outs >= 3 && (app.entryInning ?? inning) < inning && !(fs.pitcher === fs.closer && importance >= 0.5 && pl.outs < 6)) need = true;
       if (pl.r >= 3 && !atInningStart) { need = true; why = '난조'; }
+      // 리드 위기: 이번 등판에서 2실점 이상 + 동점 주자가 누상 또는 타석 → 교체 (마무리는 3실점 기준 유지)
+      if (!atInningStart && fs.pitcher !== fs.closer && pl.r >= 2 && lead >= 1 && lead <= runners + 1) { need = true; why = '리드 위기'; }
     }
     // 위기: 7회 이후 접전 + 득점권 주자 + (지친 투수 또는 이 경기에서 이 타자에게 2안타 이상 허용)
     const faced = app.faced[nextB.id] || 0;
@@ -229,9 +238,91 @@ export function simulateGame(cfg) {
       const nonCloser = avail.filter(id => id !== fs.closer);
       const list = pool.length ? pool : nonCloser.length ? nonCloser : avail;
       const sorted = list.slice().sort((a, b) => relieverScore(b, crisis ? nextHand : null) - relieverScore(a, crisis ? nextHand : null));
-      pick = Math.abs(lead) <= 2 || crisis ? sorted[0] : sorted[sorted.length - 1];
+      // 접전·위기·세이브 상황이면 가장 좋은 투수, 큰 점수 차면 추격조
+      const saveSit = lead >= 1 && isSaveSituation(lead, runners);
+      pick = Math.abs(lead) <= 2 || crisis || saveSit ? sorted[0] : sorted[sorted.length - 1];
     }
     if (pick) bringIn(fs, pick, why);
+  }
+
+  // ---------- 선수 교체(대타·대주자) ----------
+  /** 교체 선수가 그 자리 수비를 맡을 수 있는지: 지명타자 자리, 해당 포지션 경험, 또는 포수가 아닌 코너 포지션 */
+  const canPlay = (p, pos) => pos === 'DH' || !!p.field.positions[pos] || (pos !== 'C' && ['LF', 'RF', '1B'].includes(pos));
+  const hitValueVs = (p, pit) => battingValue(p) + ((pit.throws === 'L' ? p.bat.vsL : p.bat.vsR) - 52) * 0.35 + ((p.condition ?? 100) - 100) * 0.15 - Math.max(0, (p.fatigue || 0) - 40) * 0.08;
+  const runValue = p => p.bat.speed * 0.6 + p.bat.baserun * 0.4;
+  function substitute(side, slot, newId, type) {
+    const old = side.lineup[slot];
+    const pos = old.pos;
+    side.lineup[slot] = { id: newId, pos };
+    if (pos !== 'DH') side.defense[pos] = newId;
+    side.bench = side.bench.filter(id => id !== newId);
+    side.used.add(newId);
+    const line = newBatLine(newId, pos, slot + 1);
+    line[type === 'PH' ? 'ph' : 'pr'] = 1;
+    let at = -1;
+    side.bat.forEach((l, i) => { if (l.order === slot + 1) at = i; });
+    side.bat.splice(at + 1, 0, line);
+    side.subs.push({ inn: inning, top, type, out: old.id, in: newId, pos, order: slot + 1 });
+    say(`${type === 'PH' ? '대타' : '대주자'}: ${P(newId).name} (${P(old.id).name} 대신, ${pos === 'DH' ? '지명타자' : POS_KO_SHORT[pos]} 자리)`);
+  }
+  /** 대타: 7회 이후(득점권이면 6회) 지고 있거나 접전일 때, 상대 투수 손을 감안해 확실히 나은 타자가 벤치에 있으면 */
+  function maybePinchHit(bs, fs) {
+    if (!bs.bench.length) return;
+    const lead = leadOf(bs);
+    const risp = !!(bases[1] || bases[2]);
+    if (!(inning >= 7 || (inning >= 6 && risp)) || lead < -3 || lead > 1) return;
+    const slot = bs.idx, cur = P(bs.lineup[slot].id), pit = P(fs.pitcher), pos = bs.lineup[slot].pos;
+    const cand = bs.bench.map(P).filter(p => !p.isPitcher && canPlay(p, pos)).sort((a, b) => hitValueVs(b, pit) - hitValueVs(a, pit))[0];
+    if (!cand) return;
+    const need = (risp ? 3 : 5) - (inning >= 9 ? 1 : 0) - (bs.tactics.style === 'aggressive' ? 1 : 0);
+    if (hitValueVs(cand, pit) - hitValueVs(cur, pit) >= need) substitute(bs, slot, cand.id, 'PH');
+  }
+  /** 대주자: 7회 이후 동점·역전 주자가 걸린 접전에서, 느린 주자를 훨씬 빠른 벤치 선수로 */
+  function maybePinchRun(bs) {
+    if (!bs.bench.length || inning < 7) return;
+    const lead = leadOf(bs);
+    if (lead < -2 || lead > 0) return; // 동점 또는 1~2점 차 추격 중
+    for (const idx of [1, 0, 2]) {
+      const r = bases[idx];
+      if (!r) continue;
+      const slot = bs.lineup.findIndex(l => l.id === r.id);
+      if (slot < 0) continue;
+      const pos = bs.lineup[slot].pos;
+      const rv = runValue(P(r.id));
+      const cand = bs.bench.map(P).filter(p => !p.isPitcher && canPlay(p, pos) && p.bat.speed >= 60).sort((a, b) => runValue(b) - runValue(a))[0];
+      if (!cand || runValue(cand) - rv < 18) continue;
+      substitute(bs, slot, cand.id, 'PR');
+      bases[idx] = { id: cand.id, resp: r.resp, earned: r.earned }; // 책임 투수·자책 여부는 원래 주자 것을 그대로 승계
+      mid.push({ type: 'PR', out: r.id, in: cand.id, base: idx + 1 });
+      return;
+    }
+  }
+
+  // ---------- 히트앤런 ----------
+  /** 1루 주자(2루 비어 있음)·2아웃 전·타자 컨택 양호·불리하지 않은 카운트에서 감독 성향에 따라 */
+  function shouldHitAndRun(bs, batterP, count) {
+    if (!bases[0] || bases[1] || outs >= 2) return false;
+    // 1-0, 1-1, 2-0, 2-1, 3-1, 3-2 (풀카운트는 주자 자동 스타트 성격 — 삼진이면 주자까지 잡힐 위험)
+    const { balls: c1, strikes: c2 } = count;
+    if (!((c1 === 1 && c2 <= 1) || (c1 === 2 && c2 <= 1) || (c1 === 3 && c2 >= 1))) return false;
+    const lead = leadOf(bs);
+    if (lead < -3 || lead > 3) return false;
+    const b = batterP.bat, rv = runValue(P(bases[0].id));
+    if (b.contact < 55 || b.avoidK < 50 || rv < 48) return false;
+    const tac = (bs.tactics.steal ?? 50) / 50;
+    const p = 0.07 * tac * Math.exp((b.contact + b.avoidK - 120) / 25) * Math.exp((rv - 55) / 30);
+    return rng.chance(clamp(p, 0, 0.35));
+  }
+  /** 히트앤런 주자 스타트 결과(타자가 공을 맞히지 못했을 때): 도루와 같지만 미리 출발해 조금 유리 */
+  function hnrRunnerGoes(bs, fs, ps) {
+    const r = bases[0];
+    const rp = P(r.id);
+    const catcher = fielder(fs, 'C');
+    const succ = clamp(CAL.stealBase + 0.05 + (rp.bat.steal - 55) * 0.005 + (rp.bat.speed - 55) * 0.004 - (catcher.field.arm - 55) * 0.005 - (ps.p.pitch.hold - 50) * 0.003, 0.3, 0.95);
+    const line = lineOf(bs, r.id);
+    if (rng.chance(succ)) { line.sb += 1; bases[1] = r; bases[0] = null; mid.push({ type: 'SB', runner: r.id, to: 2, hnr: true }); say(`${rp.name} 히트앤런 스타트 — 2루 안착`); return true; }
+    line.cs += 1; bases[0] = null; addOut(); mid.push({ type: 'CS', runner: r.id, hnr: true }); say(`${rp.name} 히트앤런 실패 — 2루에서 아웃 (포수 ${catcher.name})`);
+    return false;
   }
 
   // ---------- 타석 도중 이벤트 ----------
@@ -303,15 +394,17 @@ export function simulateGame(cfg) {
   // ---------- 타석 ----------
   function plateAppearance() {
     const bs = battingSide(), fs = fieldingSide();
-    const slot = bs.lineup[bs.idx];
-    const batter = P(slot.id);
-    const bl = lineOf(bs, slot.id);
     const pl = curPitLine(fs);
     const app = curApp(fs);
-    const before = { inn: inning, top, bat: batter.id, pit: fs.pitcher, outs, bases: bases.map(r => (r ? r.id : null)), score: [away.runs, home.runs] };
     mid = [];
     bs.stoleThisPA = false;
+    maybePinchRun(bs);
+    maybePinchHit(bs, fs);
+    const batter = P(bs.lineup[bs.idx].id);
+    const bl = lineOf(bs, batter.id);
+    const before = { inn: inning, top, bat: batter.id, pit: fs.pitcher, outs, bases: bases.map(r => (r ? r.id : null)), score: [away.runs, home.runs] };
     let seq = '';
+    let hnr = null; // 히트앤런 결과
     const finishPA = (result, extra = {}) => {
       bs.timesFaced[`${fs.pitcher}|${batter.id}`] = (bs.timesFaced[`${fs.pitcher}|${batter.id}`] || 0) + 1;
       if (traceOn) pas.push({ ...before, res: result, seq, mid, after: { outs, bases: bases.map(r => (r ? r.id : null)), score: [away.runs, home.runs] }, ...extra });
@@ -341,11 +434,13 @@ export function simulateGame(cfg) {
     }
 
     // 투구 단위 진행
-    let count = { balls: 0, strikes: 0 }, weak = false, lastPitch = null, ps = null, be = null;
+    let count = { balls: 0, strikes: 0 }, weak = false, lastPitch = null, ps = null, be = null, hnrTried = false, hnrOn = false;
     while (true) {
       ps = pitcherState(fs);
       be = batterEff(batter, ps, bs);
-      if ((pickoffCheck(bs, ps) || stealCheck(bs, fs, ps)) && outs >= 3) {
+      hnrOn = false;
+      if (!hnrTried && shouldHitAndRun(bs, batter, count)) { hnrTried = true; hnrOn = true; bs.hnr.att += 1; say(`작전: 히트앤런 (${P(bases[0].id).name} 스타트)`); }
+      if (!hnrOn && (pickoffCheck(bs, ps) || stealCheck(bs, fs, ps)) && outs >= 3) {
         // 이닝 종료 → 타석 미완료(기록 없음), 같은 타자가 다음 이닝 선두
         if (traceOn) pas.push({ ...before, res: 'interrupted', seq, mid, after: { outs, bases: bases.map(r => (r ? r.id : null)), score: [away.runs, home.runs] } });
         return;
@@ -366,13 +461,13 @@ export function simulateGame(cfg) {
       if (!inZone && rng.chance(CAL.hbp * clamp(1 - (pc - 55) * 0.015, 0.4, 2))) ev = 'hbp';
       else {
         const aggressive = be.style === '파워형' ? 0.03 : be.style === '선구형' ? -0.04 : 0;
-        const swingP = inZone
+        const swingP = hnrOn ? (inZone ? 0.97 : 0.72) : inZone
           ? clamp(CAL.zSwing + aggressive + (strikes === 2 ? 0.2 : 0) - (balls === 3 ? 0.1 : 0) + (balls === 0 && strikes === 0 ? -0.12 : 0) - (be.eye - 55) * 0.001, 0.3, 0.97)
           : clamp(CAL.oSwing + aggressive + (strikes === 2 ? 0.12 : 0) - (be.eye - 55) * 0.0045 + (pq - 55) * 0.0015 + (mv - 55) * 0.0015 + (pitch.type === 'FB' ? -0.03 : 0.02), 0.08, 0.6);
         if (rng.chance(swingP)) {
-          const contactP = inZone
+          const contactP = (inZone
             ? clamp(CAL.zContact + (be.contact - 55) * 0.0026 + (be.avoidK - 55) * 0.0024 - (pq - 55) * 0.0032, 0.55, 0.98)
-            : clamp(CAL.oContact + (be.contact - 55) * 0.0028 + (be.avoidK - 55) * 0.003 - (pq - 55) * 0.0028 - (mv - 55) * 0.0024, 0.3, 0.9);
+            : clamp(CAL.oContact + (be.contact - 55) * 0.0028 + (be.avoidK - 55) * 0.003 - (pq - 55) * 0.0028 - (mv - 55) * 0.0024, 0.3, 0.9)) + (hnrOn ? 0.04 : 0); // 히트앤런: 짧게 맞히는 스윙
           if (!rng.chance(contactP)) ev = 'swinging';
           else if (rng.chance(inZone ? CAL.zFoul : CAL.oFoul)) ev = 'foul';
           else { ev = 'inplay'; weak = !inZone; }
@@ -380,6 +475,16 @@ export function simulateGame(cfg) {
       }
       seq += { ball: 'B', called: 'C', swinging: 'S', foul: 'F', hbp: 'H', inplay: 'X' }[ev];
       count = nextCount(count, ev);
+      if (hnrOn) {
+        if (ev === 'foul') { hnr = 'foul'; bs.hnr.foul += 1; say('히트앤런 — 파울, 주자 귀루'); }
+        else if (ev === 'inplay') hnr = 'inplay'; // 타구 처리에서 결과 확정
+        else if (ev === 'hbp' || count.result === 'bb') { hnr = 'other'; bs.hnr.other += 1; }
+        else { // 헛스윙·스트라이크·볼: 주자는 이미 뛰고 있음 → 도루 판정
+          const safe = hnrRunnerGoes(bs, fs, ps);
+          hnr = count.result && count.result.startsWith('k_') ? (safe ? 'sb' : 'ksCs') : safe ? 'sb' : 'cs';
+          bs.hnr[hnr] += 1;
+        }
+      }
       if (!count.result && (ev === 'ball' || ev === 'called' || ev === 'swinging')) wildPitchCheck(fs, ps, pitch, ev === 'ball');
       if (count.result) break;
     }
@@ -390,17 +495,18 @@ export function simulateGame(cfg) {
       bl.ab += 1; bl.so += 1; pl.so += 1; addOut();
       if (r === 'k_looking') { bl.kl += 1; pl.kl += 1; }
       say(`${batter.name} ${r === 'k_looking' ? '루킹' : '헛스윙'} 삼진 (${PITCH_KO[lastPitch.type] === '기타' ? lastPitch.name : PITCH_KO[lastPitch.type]})`);
-      return finishPA(r === 'k_looking' ? 'kl' : 'ks');
+      return finishPA(r === 'k_looking' ? 'kl' : 'ks', hnr ? { hnr } : {});
     }
     if (r === 'bb' || r === 'hbp') {
       if (r === 'bb') { bl.bb += 1; pl.bb += 1; } else { bl.hbp += 1; pl.hbp += 1; }
       say(`${batter.name} ${r === 'bb' ? '볼넷' : '몸에 맞는 공'}`);
       const f = forceAdvance(bases, runnerOf(batter.id, fs)); bases = f.bases; scoreAll(f.scored, bl);
-      return finishPA(r);
+      return finishPA(r, hnr ? { hnr } : {});
     }
-    const out = ballInPlay(bs, fs, batter, bl, pl, ps, be, weak, lastPitch);
+    const out = ballInPlay(bs, fs, batter, bl, pl, ps, hnr === 'inplay' ? { ...be, power: be.power - 6 } : be, weak, lastPitch, hnr === 'inplay');
+    if (hnr === 'inplay') { hnr = out.hnr || 'other'; bs.hnr[hnr] += 1; }
     if (['1b', '2b', '3b', 'hr'].includes(out.res)) app.faced[batter.id] = (app.faced[batter.id] || 0) + 1;
-    return finishPA(out.res, { bb: out.bb });
+    return finishPA(out.res, { bb: out.bb, ...(hnr ? { hnr } : {}) });
   }
 
   // ---------- 인플레이 ----------
@@ -413,7 +519,7 @@ export function simulateGame(cfg) {
     return angle < -15 ? 'LF' : angle <= 15 ? 'CF' : 'RF';
   }
 
-  function ballInPlay(bs, fs, batter, bl, pl, ps, be, weak, pitch) {
+  function ballInPlay(bs, fs, batter, bl, pl, ps, be, weak, pitch, hnrPlay = false) {
     const t = ps.p.pitch;
     const pq = pitch.power * 0.55 + t.stuff * 0.45 - ps.pen;
     const styleEv = be.style === '파워형' ? 2 : be.style === '컨택형' ? -1.5 : 0;
@@ -466,12 +572,13 @@ export function simulateGame(cfg) {
         const n = bases.filter(Boolean).length;
         const scored = [bases[2], bases[1], bases[0]].filter(Boolean);
         bases = [null, null, null]; scoreAll(scored, bl); scoreRun(batterR, bl);
+        if (hnrPlay) { say(`${batter.name} 히트앤런 성공 — 홈런`); return { res: 'hr', bb: { ...bb }, hnr: 'hit' }; }
         say(`${batter.name} ${n === 3 ? '만루 ' : n ? `${n + 1}점 ` : '솔로 '}홈런! (비거리 ${Math.round(dist)}m)`);
         return { res: 'hr', bb };
       }
-      runnersOnHit(bs, fs, hit, pos, angle, batterR, bl);
+      runnersOnHit(bs, fs, hit, pos, angle, batterR, bl, hnrPlay);
       say(`${batter.name} ${POS_KO_SHORT[pos]} ${hit === '1b' ? '앞 안타' : hit === '2b' ? '방면 2루타' : '방면 3루타'}`);
-      return { res: hit, bb };
+      return { res: hit, bb, hnr: 'hit' };
     }
 
     // 실책
@@ -488,11 +595,20 @@ export function simulateGame(cfg) {
       const br = runnerOf(batter.id, fs, false);
       if (throwing) bases[1] = br; else bases[0] = br;
       say(`${batter.name} ${POS_KO_SHORT[pos]} ${throwing ? '송구' : '포구'} 실책으로 출루`);
-      return { res: 'roe', bb };
+      return { res: 'roe', bb, hnr: 'advance' };
     }
 
     bl.ab += 1;
     const [b1, b2, b3] = bases;
+    if (type === 'gb' && hnrPlay && b1 && !b2) {
+      // 히트앤런 땅볼: 주자가 미리 출발해 병살·포스아웃 없이 타자만 아웃, 주자 2루 진루(진루타)
+      addOut();
+      let n3 = b3;
+      if (b3 && outs < 3 && rng.chance(clamp(0.5 + (spd(b3) - 55) * 0.008, 0.2, 0.85))) { scoreRun(b3, bl); n3 = null; }
+      bases = [null, b1, n3];
+      say(`${batter.name} ${POS_KO_SHORT[pos]} 땅볼 아웃 — 히트앤런으로 주자 2루 진루`);
+      return { res: 'go', bb, hnr: 'advance' };
+    }
     if (type === 'gb') {
       if (b1 && outs < 2) {
         const pivot = (fielder(fs, 'SS').field.dpTurn + fielder(fs, '2B').field.dpTurn) / 2;
@@ -548,15 +664,28 @@ export function simulateGame(cfg) {
       }
       if (outs < 3 && b2 && !b3 && deep && rng.chance(pos === 'RF' ? 0.45 : 0.25)) { bases[2] = b2; bases[1] = null; }
       say(`${batter.name} ${POS_KO_SHORT[pos]} ${type === 'fb' ? '뜬공' : '직선타'} 아웃`);
+      if (hnrPlay) return { res: type === 'fb' ? 'fo' : 'lo', bb, hnr: doubledOff(bs, fs, type === 'ld' ? 0.55 : dist < 70 ? 0.2 : 0.05) };
       return { res: type === 'fb' ? 'fo' : 'lo', bb };
     }
     addOut();
     say(`${batter.name} ${POS_KO_SHORT[pos]} ${type === 'pu' ? '내야 뜬공' : '직선타'} 아웃`);
+    if (hnrPlay) return { res: type === 'pu' ? 'po' : 'lo', bb, hnr: doubledOff(bs, fs, type === 'pu' ? 0.3 : 0.7) };
     return { res: type === 'pu' ? 'po' : 'lo', bb };
   }
 
-  /** 안타 시 주자 진루 (추가 진루 시도·주루사 포함) */
-  function runnersOnHit(bs, fs, hit, pos, angle, batterR, bl) {
+  /** 히트앤런 중 타구가 잡히면 이미 뛴 1루 주자가 귀루하지 못하고 아웃될 수 있음 */
+  function doubledOff(bs, fs, p) {
+    const r = bases[0];
+    if (!r || outs >= 3) return 'other';
+    if (!rng.chance(clamp(p - (runValue(P(r.id)) - 55) * 0.004, 0.02, 0.9))) return 'other';
+    lineOf(bs, r.id).oob += 1; bases[0] = null; addOut();
+    mid.push({ type: 'OOB', runner: r.id, hnr: true });
+    say(`${P(r.id).name} 귀루 실패 — 더블 아웃`);
+    return 'doubled';
+  }
+
+  /** 안타 시 주자 진루 (추가 진루 시도·주루사 포함). hnr: 히트앤런으로 1루 주자가 미리 출발 */
+  function runnersOnHit(bs, fs, hit, pos, angle, batterR, bl, hnr = false) {
     const [b1, b2, b3] = bases;
     const ofArm = OF.includes(pos) ? fielder(fs, pos).field.arm : 55;
     const two = outs === 2 ? 0.18 : 0;
@@ -576,7 +705,7 @@ export function simulateGame(cfg) {
         if (a === 'safe') scoreRun(b2, bl); else if (a === 'out') thrownOut(b2); else n3 = b2;
       }
       if (b1) {
-        const a = n3 || outs >= 3 ? 'hold' : tryAdvance(b1, 0.24 + two * 0.5 + (pos === 'RF' ? 0.12 : 0));
+        const a = n3 || outs >= 3 ? 'hold' : tryAdvance(b1, 0.24 + two * 0.5 + (pos === 'RF' ? 0.12 : 0) + (hnr ? 0.4 : 0));
         if (a === 'safe') n3 = b1; else if (a === 'out') thrownOut(b1); else n2 = b1;
       }
       bases = [batterR, n2, n3];
@@ -585,7 +714,7 @@ export function simulateGame(cfg) {
       if (b3) scoreRun(b3, bl);
       if (b2) scoreRun(b2, bl);
       let n3 = null;
-      if (b1) { const a = tryAdvance(b1, 0.38 + two + (Math.abs(angle) > 30 ? 0.1 : 0)); if (a === 'safe') scoreRun(b1, bl); else if (a === 'out') thrownOut(b1); else n3 = b1; }
+      if (b1) { const a = tryAdvance(b1, 0.38 + two + (Math.abs(angle) > 30 ? 0.1 : 0) + (hnr ? 0.35 : 0)); if (a === 'safe') scoreRun(b1, bl); else if (a === 'out') thrownOut(b1); else n3 = b1; }
       bases = [null, batterR, n3];
     } else {
       bl.d3 += 1;
@@ -647,6 +776,6 @@ export function simulateGame(cfg) {
     winner = ws.key;
   }
 
-  const sideOut = s => ({ teamId: s.team.id, runs: s.runs, hits: s.hits, errors: s.errors, lob: s.lob, line: s.line, batters: s.bat, pitchers: s.pitLines });
+  const sideOut = s => ({ teamId: s.team.id, runs: s.runs, hits: s.hits, errors: s.errors, lob: s.lob, line: s.line, batters: s.bat, pitchers: s.pitLines, subs: s.subs, hnr: s.hnr, lineup: s.lineup, defense: s.defense });
   return { innings: inning, winner, tie: home.runs === away.runs, weather, home: sideOut(home), away: sideOut(away), log, pas: traceOn ? pas : undefined };
 }
