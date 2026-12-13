@@ -8,10 +8,10 @@ export const BAT_KEYS = ['contact', 'power', 'eye', 'avoidK', 'gap'];
 export const RUN_KEYS = ['speed', 'steal', 'baserun'];
 export const FIELD_KEYS = ['range', 'glove', 'arm', 'dpTurn'];
 export const PIT_KEYS = ['stuff', 'movement', 'control', 'clutch'];
-export const TRAINING = { balanced: '균형', batting: '타격', power: '파워', discipline: '선구·삼진 억제', running: '주루', defense: '수비', stuff: '구위', command: '제구', stamina: '체력' };
-const TRAIN_TARGETS = {
+export const TRAINING = { balanced: '균형', batting: '컨택', power: '파워', discipline: '선구안', running: '주루', defense: '수비', velocity: '구속', stuff: '구위', command: '제구', breaking: '변화구', stamina: '체력' };
+export const TRAIN_TARGETS = {
   batting: ['contact', 'gap'], power: ['power', 'gap'], discipline: ['eye', 'avoidK'], running: ['speed', 'steal', 'baserun'], defense: ['range', 'glove', 'arm', 'dpTurn'],
-  stuff: ['stuff', 'movement'], command: ['control'], stamina: ['stamina']
+  velocity: ['stuff'], stuff: ['stuff', 'movement'], command: ['control'], breaking: ['movement'], stamina: ['stamina']
 };
 export const MAX_DELTA = 7;
 
@@ -42,9 +42,12 @@ export function developPlayer(rng, p, ctx = {}) {
   const exp = p.serviceYears <= 3 ? 0.15 : 0;
   const injury = (ctx.injuredDays ?? 0) > 60 ? -0.8 : (ctx.injuredDays ?? 0) > 25 ? -0.3 : 0;
   const cond = ((p.morale ?? 70) - 70) * 0.01;
+  // v0.4: 훈련 강도·시설·집중 육성 배율(ctx.trainMult, 기본 1)과 훈련 부작용(ctx.side: 능력치별 변화)
+  const trainMult = ctx.trainMult ?? 1;
+  const vol = p.growth?.vol ?? 1;
   let growth;
   if (base > 0) {
-    growth = base * rate * clamp(room / 15, 0.1, 1.4) * (0.55 + playing * 0.45 + exp + coachDev * 0.25 + cond);
+    growth = base * rate * clamp(room / 15, 0.1, 1.4) * (0.55 + playing * 0.45 + exp + coachDev * 0.25 + cond) * trainMult;
     const roll = rng.next();
     if (roll < 0.15) growth *= 0.2;        // 정체
     else if (roll > 0.95) growth *= 1.7;   // 급성장
@@ -58,9 +61,10 @@ export function developPlayer(rng, p, ctx = {}) {
   const apply = (obj, k, mult = 1) => {
     if (obj[k] == null) return;
     const w = (focus.has(k) ? 1.4 : 1) * (1 + ((coachFor(k) - 50) / 30) * 0.15 * Math.sign(growth));
-    let d = growth * mult * w + rng.normal(0, 1.3);
+    let d = growth * mult * w + rng.normal(0, 1.3 * vol) + (ctx.side?.[k] || 0);
     d = clamp(d, -MAX_DELTA, MAX_DELTA);
-    if (d > 0 && obj[k] >= p.potential + 6) d *= 0.2; // 잠재력을 크게 넘는 성장 억제
+    const cap = p.potRatings?.[k];
+    if (d > 0 && (cap != null ? obj[k] >= cap : obj[k] >= p.potential + 6)) d *= 0.2; // 잠재력(능력치별 잠재력이 있으면 그것)을 넘는 성장 억제
     if (d > 0 && obj[k] > 72) d *= clamp((95 - obj[k]) / 23, 0.1, 1); // 최상위 능력치는 오를수록 더 어렵게
     const nv = Math.round(clamp(obj[k] + d, 1, 100));
     if (nv !== obj[k]) changes[k] = nv - obj[k];
@@ -70,19 +74,22 @@ export function developPlayer(rng, p, ctx = {}) {
     for (const k of PIT_KEYS) apply(p.pitch, k, k === 'clutch' ? 0.4 : 1);
     for (const k of ['vsL', 'vsR']) p.pitch[k] = Math.round(clamp(p.pitch[k] + rng.normal(0, 1) - (p.pitch[k] - 51.5) * 0.1, 1, 100));
     { // 체력: 20대 중반까지 조금 늘고 30대부터 감소
-      const ds = clamp((p.age <= 26 ? 0.8 : p.age >= 31 ? -1 - (p.age - 31) * 0.3 : 0) + (focus.has('stamina') ? 1 : 0) + rng.normal(0, 1), -MAX_DELTA, MAX_DELTA);
+      let ds = clamp((p.age <= 26 ? 0.8 : p.age >= 31 ? -1 - (p.age - 31) * 0.3 : 0) + (focus.has('stamina') ? 1 : 0) + rng.normal(0, 1) + (ctx.side?.stamina || 0), -MAX_DELTA, MAX_DELTA);
+      if (ds > 0 && p.potRatings?.stamina != null && p.pitch.stamina >= p.potRatings.stamina) ds *= 0.2;
       const nv = Math.round(clamp(p.pitch.stamina + ds, 1, 100)); if (nv !== p.pitch.stamina) changes.stamina = nv - p.pitch.stamina; p.pitch.stamina = nv;
     }
     // 구종별 위력·제구는 투수 전체 구위·제구 변화를 따라가되 구종마다 약간씩 다르게
     for (const x of p.pitch.pitches) {
-      x.power = Math.round(clamp(x.power + (changes.stuff || 0) * 0.8 + rng.normal(0, 1), 1, 100));
+      x.power = Math.round(clamp(x.power + (changes.stuff || 0) * 0.8 + rng.normal(0, 1) + (ctx.training === 'breaking' && x.type !== 'FB' && p.age <= 29 ? 1.2 * trainMult : 0), 1, 100));
       x.control = Math.round(clamp(x.control + (changes.control || 0) * 0.8 + rng.normal(0, 1), 1, 100));
     }
-    const dv = clamp(p.age <= 24 ? rng.normal(0.4, 0.9) : p.age >= 31 ? rng.normal(-0.9, 0.7) : rng.normal(0, 0.5), -3, 3);
+    let dv = clamp(p.age <= 24 ? rng.normal(0.4, 0.9) : p.age >= 31 ? rng.normal(-0.9, 0.7) : rng.normal(0, 0.5), -3, 3);
+    if (ctx.training === 'velocity' && p.age <= 27) dv += 0.7 * trainMult;
+    if (p.potVelo != null && dv > 0 && p.pitch.velocity >= p.potVelo) dv *= 0.2; // 잠재 구속 한계
     p.pitch.velocity = Math.round(clamp(p.pitch.velocity + dv, 120, 165));
     for (const x of p.pitch.pitches) x.velo = Math.round(x.velo + dv);
     // 신인급 투수는 가끔 새 구종 습득
-    if (p.age <= 27 && p.pitch.pitches.length < 5 && rng.chance(0.08)) {
+    if (p.age <= 27 && p.pitch.pitches.length < 5 && rng.chance(ctx.training === 'breaking' ? 0.2 : 0.08)) {
       const have = new Set(p.pitch.pitches.map(x => x.type));
       const cand = ['SL', 'CB', 'CH', 'FO'].filter(t => !have.has(t));
       if (cand.length) { const t = rng.pick(cand); p.pitch.pitches.push({ type: t, name: { SL: '슬라이더', CB: '커브', CH: '체인지업', FO: '포크볼' }[t], velo: p.pitch.velocity - 13, power: 40, control: 40, usage: 0 }); setUsage(null, p.pitch.pitches); changes.newPitch = t; }

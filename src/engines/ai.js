@@ -9,21 +9,29 @@ const healthy = p => p && !p.injury && !p.retired;
 export function autoAssignSquads(team, players) {
   const roster = team.roster.map(id => players[id]).filter(p => p && !p.retired);
   for (const p of roster) p.squad = '2군';
-  const avail = roster.filter(healthy);
+  // v0.4: 사용자가 직접 등록·말소한 선수(team.squadLocks)는 그대로 두고 나머지만 자동 구성. 잠금이 없으면 기존과 동일
+  const locks = team.squadLocks || {};
+  const lockedUp = roster.filter(p => locks[p.id] === '1군' && healthy(p));
+  const avail = roster.filter(p => healthy(p) && !locks[p.id]);
+  const lockP = lockedUp.filter(p => p.isPitcher), lockH = lockedUp.filter(p => !p.isPitcher);
   const pitchers = avail.filter(p => p.isPitcher);
   const hitters = avail.filter(p => !p.isPitcher);
-  const sps = pitchers.slice().sort((a, b) => spScore(b) - spScore(a)).slice(0, 5);
-  const rps = pitchers.filter(p => !sps.includes(p)).sort((a, b) => rpScore(b) - rpScore(a)).slice(0, 8);
-  const chosen = new Set([...sps, ...rps]);
+  const spN = Math.max(0, 5 - lockP.filter(p => p.pos === 'SP').length), pN = Math.max(0, 13 - lockP.length);
+  const sps = pitchers.slice().sort((a, b) => spScore(b) - spScore(a)).slice(0, Math.min(spN, pN));
+  const rps = pitchers.filter(p => !sps.includes(p)).sort((a, b) => rpScore(b) - rpScore(a)).slice(0, Math.max(0, pN - sps.length));
+  const chosen = new Set([...lockP, ...sps, ...rps]);
   // 포지션별 최적 1명씩 → 나머지는 타격 가치순
-  const firstHit = new Set();
+  const firstHit = new Set(lockH);
+  const hitMax = Math.max(lockH.length, Math.min(15, FIRST_SQUAD_LIMIT - chosen.size));
   for (const pos of ['C', 'SS', '2B', 'CF', '3B', '1B', 'LF', 'RF']) {
+    if (firstHit.size >= hitMax) break;
+    if ([...lockH].some(p => p.pos === pos)) continue;
     const best = hitters.filter(p => !firstHit.has(p)).sort((a, b) => posScore(b, pos) - posScore(a, pos))[0];
     if (best) firstHit.add(best);
   }
   const backupC = hitters.filter(p => !firstHit.has(p) && p.field.positions.C).sort((a, b) => posScore(b, 'C') - posScore(a, 'C'))[0];
-  if (backupC) firstHit.add(backupC);
-  for (const p of hitters.slice().sort((a, b) => b.ovr - a.ovr)) { if (firstHit.size >= 15) break; firstHit.add(p); }
+  if (backupC && firstHit.size < hitMax) firstHit.add(backupC);
+  for (const p of hitters.slice().sort((a, b) => b.ovr - a.ovr)) { if (firstHit.size >= hitMax) break; firstHit.add(p); }
   for (const p of [...chosen, ...firstHit]) p.squad = '1군';
   team.depth = buildDepth(team, players);
   return team;

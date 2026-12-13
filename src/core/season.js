@@ -12,8 +12,13 @@ import { seasonSplits } from '../engines/trade.js';
 import { adaptationPenalty } from '../engines/foreign.js';
 import { syncLegacySalary } from '../engines/contracts.js';
 import { addInto, avg, obp, slg, ops, era, whip, winPct } from './stats.js';
+import { youthBeforeDay, youthDaily, youthOffseason, youthSeasonStart } from './youth.js';
+import { farmShare } from '../engines/farm.js';
+import { devContext, snapshot, recordGrowth } from '../engines/training.js';
+import { ruleValue, DEFAULT_RULES } from '../data/league-rules.js';
 
 export const SEASON_GAMES = 144;
+export const FARM_GROWTH_WEIGHT = 0.3;
 const findTeam = (state, id) => state.teams.find(t => t.id === id);
 
 // ---------------- 일정 ----------------
@@ -190,6 +195,7 @@ export function simDay(state) {
   if (state.phase !== 'regular') return null;
   const day = state.schedule[state.dayIndex];
   if (!day) return null;
+  youthBeforeDay(state); // v0.4: 드래프트 일자(사용자 진행이 아니면 자동 지명)
   const rng = createRng(1);
   rng.state = state.rngState || state.seed;
   const results = [];
@@ -211,6 +217,7 @@ export function simDay(state) {
   pruneLogs(state);
   dailyRecovery(state, rng);
   frontDaily(state);
+  youthDaily(state); // v0.4: 2군 경기 · 전환 훈련 · AI 스카우팅
   state.dayIndex += 1;
   state.rngState = rng.state;
   if (state.dayIndex >= state.schedule.length) endRegularSeason(state);
@@ -394,6 +401,7 @@ function finalizeSeason(state) {
   state.phase = 'offseason';
   // v0.3: 성장·노화·은퇴를 오프시즌 시작 시점에 처리한 뒤(경기 난수 스트림 그대로 사용) 이적 시장을 연다
   offseasonDevelopment(state);
+  youthOffseason(state); // v0.4: 신인 계약 마감·입단, 육성 선수, 아마추어 학년 진행, AI 육성 계획
   openOffseason(state);
 }
 
@@ -405,12 +413,17 @@ export function offseasonDevelopment(state) {
   const teamG = SEASON_GAMES;
   for (const team of state.teams) {
     const retiredNow = [];
-    for (const id of team.roster) {
+    for (const id of [...team.roster, ...(team.devRoster || [])]) {
       const p = state.players[id];
       const s = state.seasonStats[id];
-      const playing = s ? Math.min(1, p.isPitcher ? s.pit.outs / (teamG * 3 * (p.pos === 'SP' ? 1 : 0.45)) : s.bat.pa / (teamG * 3.6)) : 0;
-      p.lastDev = developPlayer(rng, p, { playing, coach: team.coaches, training: p.training || 'balanced', injuredDays: p.seasonInjDays || 0 });
+      const first = s ? Math.min(1, p.isPitcher ? s.pit.outs / (teamG * 3 * (p.pos === 'SP' ? 1 : 0.45)) : s.bat.pa / (teamG * 3.6)) : 0;
+      // v0.4: 2군 출장도 성장 기회로 반영(1군 출장보다 낮은 가치, FARM_GROWTH_WEIGHT)
+      const playing = Math.min(1, first + FARM_GROWTH_WEIGHT * farmShare(state, p));
+      const ctx = devContext(state, team, p, playing);
+      const before = { ovr: p.ovr, pot: p.potential, r: snapshot(p), squad: team.devRoster?.includes(id) ? '육성' : p.squad };
+      p.lastDev = developPlayer(rng, p, ctx);
       p.lastDev.year = state.year;
+      recordGrowth(state, p, before, ctx);
       p.seasonInjDays = 0; p.usage = []; p.recentGames = [];
       p.serviceYears += s && (s.bat.g + s.pit.g) > 0 ? 1 : 0;
       p.injury = p.injury && p.injury.days > 100 ? { ...p.injury, days: p.injury.days - 100, phase: '재활' } : null;
@@ -419,7 +432,9 @@ export function offseasonDevelopment(state) {
     }
     for (const p of retiredNow) {
       p.retired = true; p.retiredYear = state.year;
+      delete p.devHistory; delete p.lastDev;
       team.roster = team.roster.filter(id => id !== p.id);
+      if (team.devRoster) team.devRoster = team.devRoster.filter(id => id !== p.id);
       state.history.retired.push({ id: p.id, name: p.name, year: state.year, teamId: team.id, age: p.age });
       news(state, `${state.year}-11-30`, `[${team.short}] ${p.name}(${p.age}세) 현역 은퇴`, team.id);
     }
@@ -433,17 +448,19 @@ export function startNextSeason(state) {
   if (state.phase !== 'offseason') throw new Error('오프시즌에만 다음 시즌을 시작할 수 있습니다.');
   // 이전 버전 세이브(오프시즌 처리 전 저장)도 같은 순서로 처리
   offseasonDevelopment(state);
+  youthOffseason(state);
   if (state.contracts && !state.offseason) openOffseason(state);
   if (state.offseason && !state.offseason.done) finishOffseason(state);
   const rng = createRng(1);
   rng.state = state.rngState || state.seed;
   const used = new Set(Object.values(state.players).map(p => p.name));
-  // 드래프트(5단계 예정) 전까지의 임시 전력 평준화: 직전 시즌 하위 팀일수록 신인 기량 보정이 크다 (1위 -0.5 ~ 10위 +3)
+  // v0.4부터 신인은 드래프트로 입단한다. 아래 자동 보충은 로스터가 비상 최소 인원보다 적을 때만 쓰는 안전장치
+  // (드래프트 이전 버전 세이브 호환·극단적 상황 대비). 하위 팀일수록 보충 선수 기량 보정이 크다.
   const order = state.teams.slice().sort((a, b) => winPct(b.record.w, b.record.l) - winPct(a.record.w, a.record.l)).map(t => t.id);
   const rookieQuality = id => -0.5 + (order.indexOf(id) / Math.max(1, order.length - 1)) * 3.5;
+  const minRoster = state.amateurs ? ruleValue((state.rules?.development || DEFAULT_RULES.development).emergencyRosterMin) : 53;
   for (const team of state.teams) {
-    // 신인 자동 입단 (드래프트 시스템은 5단계에서 구현 예정): 빠진 포지션 위주로 채워 50명+외국인 3명 유지
-    const need = 53 - team.roster.length;
+    const need = minRoster - team.roster.length;
     for (let i = 0; i < need; i++) {
       const roster = team.roster.map(id => state.players[id]);
       const pc = roster.filter(p => p.isPitcher).length;
@@ -475,6 +492,7 @@ export function startNextSeason(state) {
     if (state.market) { state.market.foreignReplacements = {}; state.market.proposals = []; state.market.pendingTrade = null; state.market.rejected = {}; }
     state.offseason = null;
   }
+  youthSeasonStart(state);
   news(state, state.schedule[0].date, `${state.year} 시즌이 시작됩니다.`);
 }
 

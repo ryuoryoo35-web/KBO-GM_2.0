@@ -4,7 +4,7 @@ import { createNewGame, SAVE_VERSION } from '../src/core/game-state.js';
 import { simDay, simPostseasonGame, startNextSeason, teamStats } from '../src/core/season.js';
 import {
   createContract, contractOf, remainingGuaranteed, validateContractSpec, faEligible, faRequiredSeasons, faGrade, totalPayroll,
-  capPayroll, financeSummary, charge, settleSeasonContracts, salaryIn, activeContracts, marketValue, releasePreview
+  capPayroll, financeSummary, charge, settleSeasonContracts, salaryIn, activeContracts, marketValue, releasePreview, minSalary
 } from '../src/engines/contracts.js';
 import { offerUtility, playerAsk, chooseOffer, teamPower } from '../src/engines/negotiation.js';
 import { evaluateTrade, validateTrade, executeTrade, playerTradeValue, seasonSplits } from '../src/engines/trade.js';
@@ -222,7 +222,7 @@ describe('FA', () => {
     const s = clone(OFF);
     const id = s.market.fa.find(x => s.market.status[x].ask.aav > 10000);
     let last;
-    for (let i = 0; i < 4; i++) last = submitOffer(s, id, { years: 1, aav: 3000 });
+    for (let i = 0; i < 4; i++) last = submitOffer(s, id, { years: 1, aav: minSalary(s) });
     expect(last.status).toBe('refused');
     expect(s.market.status[id].blocked).toContain(s.userTeamId);
   });
@@ -233,7 +233,7 @@ describe('FA', () => {
     expect(s.offseason.done).toBe(true);
     expect(s.market.fa).toEqual([]);
     for (const id of s.market.freeAgents) expect(s.players[id].teamId).toBe(null);
-    for (const t of s.teams) expect(t.roster.length).toBeLessThanOrEqual(58);
+    for (const t of s.teams) expect(t.roster.length).toBeLessThanOrEqual(DEFAULT_RULES.rosterMax.value);
     const signed = s.transactions.filter(x => x.type === 'fa-sign' && x.year === s.year);
     expect(signed.length).toBeGreaterThan(3);
     // AI 구단은 전략별 영입 한도를 넘지 않는다
@@ -380,17 +380,18 @@ describe('외국인 선수', () => {
     const year = s.year;
     const foreignC = Object.values(s.contracts).filter(c => c.type === 'foreign' && c.endYear === year);
     expect(foreignC.length).toBeGreaterThan(5);
-    let renewed = 0, released = 0, pendingUser = 0;
+    let renewed = 0, released = 0, pendingUser = 0, other = 0;
     for (const c of foreignC) {
       expect(c.status).not.toBe('active');
       const p = s.players[c.playerId];
       const now = contractOf(s, p);
       if (now && now.status === 'active' && now.startYear === year + 1) { renewed++; expect(now.type).toBe('foreign'); expect(now.origin).toBe('renewal'); }
+      else if (c.status === 'retired' || c.history.some(h => h.note === '외국인 교체(장기 부상)')) other++; // 은퇴·시즌 중 교체 방출 (v0.4: 시나리오에 따라 발생)
       else if (c.teamId === s.userTeamId) pendingUser++;
       else { released++; expect(p.teamId).toBe(null); expect(s.market.foreignPool).toContain(p.id); }
     }
     expect(renewed).toBeGreaterThan(0);
-    expect(renewed + released + pendingUser).toBe(foreignC.length);
+    expect(renewed + released + pendingUser + other).toBe(foreignC.length);
     // 사용자 구단 외국인은 재계약 협상 대상
     for (const id of s.market.renewals) if (s.players[id].foreign) expect(s.market.negotiations[id].kind).toBe('foreignRenew');
   });
@@ -584,7 +585,7 @@ describe('AI 구단 운영 · 데이터 안정성', () => {
     for (const t of old.teams) delete t.finance;
     for (const p of Object.values(old.players)) for (const k of ['contractId', 'contractHistory', 'prefs', 'faService', 'education', 'satisfaction', 'teamHistory', 'regDays']) delete p[k];
     const m = migrate(old);
-    expect(m.version).toBe(4);
+    expect(m.version).toBe(SAVE_VERSION); // v0.4: v3 → v4 → v5 연속 변환
     expect(m.rules.salaryCap.topN).toBe(40);
     for (const t of m.teams) { expect(t.finance).toBeTruthy(); for (const id of t.roster) expect(contractOf(m, m.players[id])).toBeTruthy(); }
     expect(team(m, 'GIA').strategy).toBe('frugal');
@@ -599,7 +600,7 @@ describe('AI 구단 운영 · 데이터 안정성', () => {
     const avg = ratios.reduce((a, b) => a + b, 0) / ratios.length;
     expect(avg).toBeGreaterThan(0.3);
     expect(avg).toBeLessThan(1.0);
-    for (const t of s.teams) { expect(t.roster.length).toBeGreaterThanOrEqual(50); expect(t.roster.length).toBeLessThanOrEqual(58); }
+    for (const t of s.teams) { expect(t.roster.length).toBeGreaterThanOrEqual(50); expect(t.roster.length).toBeLessThanOrEqual(DEFAULT_RULES.rosterMax.value); }
     expect(Object.keys(s.players).length).toBeLessThan(53 * 10 * 3);
   }, 30000);
 });

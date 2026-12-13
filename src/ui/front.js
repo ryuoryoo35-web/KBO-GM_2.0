@@ -7,7 +7,7 @@ import { POS_KO } from '../engines/player.js';
 import { act } from './store.js';
 import {
   CONTRACT_TYPES, CONTRACT_STATUS, STRATEGIES, contractOf, salaryIn, yearsLeft, remainingGuaranteed, faEligible, faExpectedYear,
-  faGrade, financeSummary, marketValue, releasePreview, perfScore, careerSummary, contractYear, rulesOf, capPayroll
+  faGrade, financeSummary, marketValue, releasePreview, perfScore, careerSummary, contractYear, rulesOf, capPayroll, minSalary
 } from '../engines/contracts.js';
 import { playerAsk, RESULT_KO, teamPower, expectedRole } from '../engines/negotiation.js';
 import { playerTradeValue, tradeWindowOpen } from '../engines/trade.js';
@@ -152,7 +152,7 @@ function negotiateView(s, pid) {
     ${open ? `<form class="form" id="negForm">
       <label>계약 기간(년) <input name="years" type="number" min="1" max="${foreign ? 3 : 6}" value="${ask.years}"></label>
       ${foreign ? `<label>연봉(달러) <input name="usd" type="number" step="10000" min="50000" value="${Math.round(ask.aav / ruleValue(rulesOf(s).foreign.usdToManwon) / 10000) * 10000}"></label>`
-        : `<label>연봉(만원) <input name="aav" type="number" step="100" min="${ruleValue(rulesOf(s).minSalary)}" value="${Math.round(ask.aav * 0.92 / 100) * 100}"></label>
+        : `<label>연봉(만원) <input name="aav" type="number" step="100" min="${minSalary(s)}" value="${Math.round(ask.aav * 0.92 / 100) * 100}"></label>
            <label>계약금(만원) <input name="signingBonus" type="number" step="100" min="0" value="0"></label>`}
       <button class="btn primary" type="submit">제시</button>
       <button class="btn ghost" type="button" data-act="nontender">재계약 포기</button>

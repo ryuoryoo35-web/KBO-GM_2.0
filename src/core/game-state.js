@@ -6,8 +6,9 @@ import { developPlayer } from '../engines/development.js';
 import { autoAssignSquads } from '../engines/ai.js';
 import { buildSchedule } from './season.js';
 import { initFrontOffice } from './front-office.js';
+import { initYouthSystem } from './youth.js';
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 export function makeCoaches(rng) {
   const r = () => Math.round(Math.max(20, Math.min(80, rng.normal(50, 9))));
@@ -108,6 +109,8 @@ export function createNewGame({ seed = Date.now() % 2147483647, userTeamId, year
   state.news.unshift({ date: state.schedule[0].date, text: `${year} 시즌 개막을 앞두고 있습니다.` });
   // v0.3: 계약·재정·시장 데이터 (별도 난수 스트림 → 기존 선수·일정 생성 결과는 그대로)
   initFrontOffice(state);
+  // v0.4: 아마추어 DB·스카우트·2군·드래프트 (별도 난수 스트림)
+  initYouthSystem(state);
   return state;
 }
 
