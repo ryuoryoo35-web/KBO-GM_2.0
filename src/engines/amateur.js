@@ -444,3 +444,9 @@ export function migrateAmateurFields(state) {
     p.amateur.draftEntryType = p.amateur.draftEntryType ?? null;
   }
 }
+
+/** 학력 표시: 얼리드래프트로 입단한 선수는 'ㅇㅇ대(얼리)' (FA 연한 판정용 education 값은 그대로) */
+export function educationLabel(p) {
+  if (p.amateur?.amateurCareerType === 'early_draft_entry' && p.amateur.schoolName) return `${p.amateur.schoolName}(얼리)`;
+  return p.education || '';
+}

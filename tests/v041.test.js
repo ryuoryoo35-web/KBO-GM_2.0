@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { createNewGame, SAVE_VERSION } from '../src/core/game-state.js';
 import { simDay } from '../src/core/season.js';
 import { createRng } from '../src/core/rng.js';
-import { generateAmateur, eligibility, entryType, syncAmateurFields, careerTypeOf } from '../src/engines/amateur.js';
+import { generateAmateur, eligibility, entryType, syncAmateurFields, careerTypeOf, educationLabel } from '../src/engines/amateur.js';
 import { isDraftDue, startDraft, autoDraft, draftValue, signRookie, makePick, currentPick, TYPE_SHARE_CAP } from '../src/engines/draft.js';
 import { faRequiredSeasons, contractOf } from '../src/engines/contracts.js';
 import { migrate, validateState } from '../src/storage/migration.js';
@@ -245,5 +245,22 @@ describe('8. 구버전(v5) 세이브 불러오기', () => {
     startDraft(out); autoDraft(out);
     expect(out.draft.status).toBe('done');
     for (let i = 0; i < 3; i++) simDay(out);
+  });
+});
+
+describe('얼리드래프트 학력 표기', () => {
+  it("얼리드래프트 입단 선수의 학력은 'ㅇㅇ대(얼리)'로 표기, 다른 선수는 기존 학력 그대로", () => {
+    const s = clone(PRE);
+    const e = Object.values(s.amateurs).find(p => p.amateur.level === 'college' && p.amateur.grade === 2);
+    e.amateur.applied = true; syncAmateurFields(s, e);
+    startDraft(s);
+    const pk = currentPick(s);
+    makePick(s, pk.teamId, e.id);
+    signRookie(s, pk.teamId, e.id, { bonus: 3000 });
+    const p = s.players[e.id];
+    expect(educationLabel(p)).toBe(`${p.amateur.schoolName}(얼리)`);
+    expect(p.education).toBe('고졸'); // FA 연한 판정 값은 그대로
+    const other = Object.values(s.players).find(x => !x.amateur && !x.foreign);
+    expect(educationLabel(other)).toBe(other.education);
   });
 });

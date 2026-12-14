@@ -1,5 +1,6 @@
 // 로스터(1군·2군·부상자)와 선수 상세
 import { careerBlock } from './amateur-career.js';
+import { educationLabel } from '../engines/amateur.js';
 import { esc, teamChip, playerLink, bar, r, table, money } from './dom.js';
 import { userTeam, getTeam } from '../core/game-state.js';
 import { POS_KO, defenseAt, FIELD_POSITIONS, PITCH_KO, BAT_DIRECTIONS, growthStage } from '../engines/player.js';
@@ -105,7 +106,7 @@ function playerView(s, params) {
   return `<section class="card player-head" style="--c1:${esc(t?.colors[0] || '#333')};--c2:${esc(t?.colors[1] || '#666')}">
     <div><h2>${esc(p.name)} ${p.retired ? '<span class="tag">은퇴</span>' : ''}</h2>
       <p>${t ? teamChip(t, false) : ''} · ${esc(POS_KO[p.pos])} · ${p.age}세 · ${hand(p)} · ${esc(p.nationality)}${p.foreign ? ' (외국인)' : ''}</p>
-      <p class="muted">성격: ${esc(p.personality)} · 1군 경력 ${p.serviceYears}년 · 연봉 ${money(p.salary)} · 부상 위험 ${p.injuryProne >= 65 ? '높음' : p.injuryProne <= 35 ? '낮음' : '보통'}</p>
+      <p class="muted">성격: ${esc(p.personality)}${p.foreign ? '' : ` · 학력 ${esc(educationLabel(p))}`} · 1군 경력 ${p.serviceYears}년 · 연봉 ${money(p.salary)} · 부상 위험 ${p.injuryProne >= 65 ? '높음' : p.injuryProne <= 35 ? '낮음' : '보통'}</p>
       <p class="muted">${p.heightCm}cm · ${p.weightKg}kg · 성장 단계: ${esc(growthStage(p.age))} · 컨디션 ${Math.round(p.condition ?? 100)} · 피로도 ${Math.round(p.fatigue || 0)} · 사기 ${Math.round(p.morale ?? 70)}</p>
       ${p.isPitcher
         ? `<p class="muted">직구 평균 ${p.pitch.velocity}km/h · ${p.pitch.gbTend > 8 ? '땅볼형' : p.pitch.gbTend < -8 ? '뜬공형' : '균형형'} · 한계 투구수 약 ${pitchLimit(p, p.pos === 'SP')}구</p>`

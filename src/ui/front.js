@@ -17,6 +17,7 @@ import {
   respondProposal, waivePlayer, claimWaiver, waiverOrder
 } from '../core/front-office.js';
 import { RULE_SOURCES, ruleValue } from '../data/league-rules.js';
+import { educationLabel } from '../engines/amateur.js';
 import { picksOwnedBy, pickLabel, pickValue, draftRules } from '../engines/draft.js';
 import { avg, ops, era, ipString, fmt3, fmt2 } from '../core/stats.js';
 
@@ -98,7 +99,7 @@ function contractDetail(s, pid) {
   const salRows = c ? Object.entries(c.salaryByYear).map(([y, v]) => [y, money(v), c.paid?.[y] ? money(Math.round(c.paid[y])) : '-', c.optionsPaid?.[y] ? money(c.optionsPaid[y]) : '-']) : [];
   const isMine = p.teamId === s.userTeamId;
   return `<div class="card"><h2>${playerLink(p)} 계약 상세</h2>
-    <p>${t ? teamChip(t, false) : '<span class="tag">무소속</span>'} · ${pos(p)} · ${p.age}세 · OVR ${r(p.ovr)} · ${esc(p.personality)} · ${esc(p.education || '')}${p.foreign ? ` · ${esc(p.nationality)}${p.asia ? ' (아시아쿼터)' : ''}` : ''}</p>
+    <p>${t ? teamChip(t, false) : '<span class="tag">무소속</span>'} · ${pos(p)} · ${p.age}세 · OVR ${r(p.ovr)} · ${esc(p.personality)} · ${esc(educationLabel(p))}${p.foreign ? ` · ${esc(p.nationality)}${p.asia ? ' (아시아쿼터)' : ''}` : ''}</p>
     ${c ? `<div class="kpis">
       <div class="kpi"><span>계약 유형</span><b>${esc(CONTRACT_TYPES[c.type])}</b><small>${esc(CONTRACT_STATUS[c.status])}</small></div>
       <div class="kpi"><span>기간</span><b>${c.years}년</b><small>${c.startYear}~${c.endYear} · 잔여 ${yearsLeft(s, c)}년</small></div>
