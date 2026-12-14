@@ -7,8 +7,9 @@ import { autoAssignSquads } from '../engines/ai.js';
 import { buildSchedule } from './season.js';
 import { initFrontOffice } from './front-office.js';
 import { initYouthSystem } from './youth.js';
+import { initClubs } from './club.js';
 
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 
 export function makeCoaches(rng) {
   const r = () => Math.round(Math.max(20, Math.min(80, rng.normal(50, 9))));
@@ -111,6 +112,8 @@ export function createNewGame({ seed = Date.now() % 2147483647, userTeamId, year
   initFrontOffice(state);
   // v0.4: 아마추어 DB·스카우트·2군·드래프트 (별도 난수 스트림)
   initYouthSystem(state);
+  // v0.5: 구단 재정·시설·코칭스태프·구단주·팬 (난수 미사용)
+  initClubs(state);
   return state;
 }
 

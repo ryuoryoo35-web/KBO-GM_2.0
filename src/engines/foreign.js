@@ -6,6 +6,7 @@ import { generateAgedPlayer } from '../core/game-state.js';
 import { calcOvr } from './player.js';
 import { rulesOf, roundMoney } from './contracts.js';
 import { ruleValue } from '../data/league-rules.js';
+import { analysisMult } from '../core/club.js';
 
 export const ASIA_NATIONS = ['일본', '대만', '호주'];
 const LEAGUES = { 미국: 'AAA', 도미니카공화국: 'AAA', 베네수엘라: 'AAA', 쿠바: 'AAA', 푸에르토리코: 'AAA', 캐나다: 'AAA', 파나마: 'AAA', 일본: 'NPB 2군', 대만: 'CPBL', 호주: 'ABL' };
@@ -75,13 +76,13 @@ export function scoutLevel(state, p, teamId) {
 /** 구단이 인식하는 능력(OVR 추정치와 범위) */
 export function scoutedOvr(state, p, teamId) {
   const lv = scoutLevel(state, p, teamId);
-  const sd = SCOUT_SD[lv];
+  const sd = SCOUT_SD[lv] * analysisMult(state.teams.find(t => t.id === teamId)); // v0.5: 데이터 분석 시설·팀장
   const est = Math.round(p.ovr + hashNoise(`${p.scoutSeed ?? p.id}|${teamId}`) * sd);
   return { level: lv, est, lo: est - Math.round(sd * 1.3), hi: est + Math.round(sd * 1.3), exact: sd === 0 };
 }
 /** 개별 능력치 추정 (스카우팅 화면) */
 export function scoutedRating(state, p, teamId, key, value) {
-  const sd = SCOUT_SD[scoutLevel(state, p, teamId)];
+  const sd = SCOUT_SD[scoutLevel(state, p, teamId)] * analysisMult(state.teams.find(t => t.id === teamId));
   return Math.round(clamp(value + hashNoise(`${p.scoutSeed ?? p.id}|${teamId}|${key}`) * sd, 20, 99));
 }
 

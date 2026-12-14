@@ -15,6 +15,7 @@ import { buildForeignPool, canAddForeign, foreignSlots, scoutedOvr, usdToManwon,
 import { autoAssignSquads } from '../engines/ai.js';
 import { developPlayer } from '../engines/development.js';
 import { toDate } from './calendar.js';
+import { clubOnTx } from './club.js';
 
 const TEAM_CITY_BIAS = 0.6;
 export const STRATEGY_FA = {
@@ -46,6 +47,7 @@ export function logTx(state, type, { teamId = null, pids = [], note = '', amount
   state.transactions ||= [];
   state.transactions.push({ year: state.year, date: dayLabel(state), type, teamId, otherTeamId, pids, names: pids.map(id => state.players[id]?.name || id), note, amount });
   if (state.transactions.length > 3000) state.transactions.splice(0, state.transactions.length - 3000);
+  clubOnTx(state, type, { teamId, otherTeamId, pids }); // v0.5: 스타 선수 영입·이탈에 대한 팬 반응
 }
 function news(state, text, teamId = null) {
   state.news.unshift({ date: dayLabel(state), text, teamId });

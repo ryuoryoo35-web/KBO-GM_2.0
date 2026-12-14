@@ -380,7 +380,7 @@ function financeView(s) {
       ${pend.length ? `<div class="kpi"><span>재계약 협상 중</span><b>${money(pendSum)}</b><small>${pend.length}명 요구액 합계(미포함)</small></div>` : ''}
       <div class="kpi"><span>잔여 보장액</span><b>${money(f.guaranteedFuture)}</b><small>모든 계약 남은 연봉</small></div>
       <div class="kpi"><span>연간 예산</span><b>${money(f.budget)}</b><small>재정 규모 ${esc(t.wealth)}</small></div>
-      <div class="kpi"><span>사용 가능 예산</span><b class="${f.available < 0 ? 'neg' : 'pos'}">${money(f.available)}</b><small>${f.available < 0 ? '예산 초과' : '여유'}</small></div>
+      <div class="kpi"><span>사용 가능 예산</span><b class="${f.available < 0 ? 'neg' : 'pos'}">${money(f.available)}</b><small>${f.available < 0 ? (f.budgetRoom >= 0 ? '자금 부족(현금·신용 한도)' : '예산 초과') : '여유'} · <a href="#/club/dash">구단 재정</a></small></div>
       <div class="kpi"><span>샐러리캡</span><b>${pct}%</b><small>${money(f.capUsed)} / ${money(f.cap)}</small></div>
       <div class="kpi"><span>연속 초과</span><b>${f.overStreak}회</b><small>제재금 ${rulesOf(s).salaryCap.penaltyRates.map(x => `${x * 100}%`).join('·')}</small></div>
     </div>
