@@ -247,3 +247,31 @@ describe('8. 구버전(v5) 세이브 불러오기', () => {
     for (let i = 0; i < 3; i++) simDay(out);
   });
 });
+
+describe('얼리드래프트 신청 이력 (기록 전용)', () => {
+  it('신청 시점의 학교·학년·대학 경력과 지명·입단 결과가 기록되고, 입단 후에도 남는다', () => {
+    const s = clone(PRE);
+    const e = Object.values(s.amateurs).find(p => p.amateur.level === 'college' && p.amateur.grade === 2);
+    const games = e.amateur.amateurCareerStats.byLevel.college?.g || 0;
+    e.amateur.applied = true; syncAmateurFields(s, e);
+    const app = e.amateur.earlyDraft.applications.at(-1);
+    expect(app).toMatchObject({ year: s.year, school: e.amateur.schoolName, grade: 2, collegeGames: games, outcome: 'applied' });
+    startDraft(s);
+    const pk = currentPick(s);
+    makePick(s, pk.teamId, e.id);
+    expect(s.amateurs[e.id].amateur.earlyDraft.applications.at(-1)).toMatchObject({ outcome: 'drafted', round: pk.round, pickNo: pk.no, teamId: pk.teamId });
+    signRookie(s, pk.teamId, e.id, { bonus: 3000 });
+    expect(s.players[e.id].amateur.earlyDraft.applications).toHaveLength(1);
+    expect(s.players[e.id].amateur.earlyDraft.applications[0]).toMatchObject({ outcome: 'signed', bonus: 3000 });
+  });
+  it('기록만 할 뿐 지명 가치에는 영향이 없다(이력 유무와 관계없이 같은 값)', () => {
+    const s = clone(PRE);
+    startDraft(s);
+    const e = Object.values(s.amateurs).find(p => p.amateur.level === 'college' && p.amateur.grade === 2);
+    e.amateur.applied = true; syncAmateurFields(s, e);
+    const t = s.teams[0];
+    const v1 = draftValue(s, t, e);
+    delete e.amateur.earlyDraft;
+    expect(draftValue(s, t, e)).toBe(v1);
+  });
+});

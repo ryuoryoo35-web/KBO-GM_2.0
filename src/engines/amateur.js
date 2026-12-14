@@ -245,7 +245,7 @@ export function prepareApplications(state, rng) {
       const pr = clamp(-0.25 + a.visibility * 0.9 + (a.proIntent - 60) / 120 + (a.grade - yrs) * 0.05, 0.01, 0.85);
       a.applied = rng.chance(pr);
       a.earlyApplication = { year: state.year, status: a.applied ? 'applied' : 'not_applied' };
-      if (a.applied) a.history.push({ year: state.year, event: '얼리 드래프트 신청' });
+      if (a.applied) { a.history.push({ year: state.year, event: '얼리 드래프트 신청' }); recordEarlyApplication(state, p, state.year); }
     } else a.applied = false;
     if (a.level === 'high_school' && a.grade >= 3 && a.proIntent < 22) { a.optOut = true; a.history.push({ year: state.year, event: '대학 진학 희망(드래프트 불참)' }); }
     syncAmateurFields(state, p);
@@ -286,8 +286,8 @@ export function progressAmateurs(state) {
     } else if (a.level === 'college' && a.grade >= 4) {
       if (rng.chance(0.35)) toIndependent(p, year); else { removed.push(p.id); continue; }
     } else if (a.level === 'college' && a.applied && (wasEligible || refused)) {
-      if (!ruleValue(dr.earlyUndraftedReturn)) { if (rng.chance(0.4)) toIndependent(p, year); else { removed.push(p.id); continue; } }
-      else { a.history.push({ year, event: '얼리 드래프트 미지명 → 대학 복귀' }); a.earlyApplication = { ...(a.earlyApplication || { year }), status: refused ? 'refused_returned' : 'undrafted_returned' }; }
+      if (!ruleValue(dr.earlyUndraftedReturn)) { setEarlyOutcome(p, refused ? 'refused_left' : 'undrafted_left', {}, year); if (rng.chance(0.4)) toIndependent(p, year); else { removed.push(p.id); continue; } }
+      else { a.history.push({ year, event: refused ? '얼리 드래프트 지명 후 계약 거부 → 대학 복귀' : '얼리 드래프트 미지명 → 대학 복귀' }); a.earlyApplication = { ...(a.earlyApplication || { year }), status: refused ? 'refused_returned' : 'undrafted_returned' }; setEarlyOutcome(p, refused ? 'refused_returned' : 'undrafted_returned', {}, year); }
     } else if (a.level === 'independent') {
       if (p.age >= 27 || (p.age >= 24 && rng.chance(0.35))) { removed.push(p.id); continue; }
     } else if (a.level === 'international') { removed.push(p.id); continue; }
@@ -368,7 +368,9 @@ export function addSeasonLine(p, line) {
   c.seasons += 1;
   const add = (o) => { for (const [k, v] of Object.entries(line)) if (typeof v === 'number' && k !== 'year') o[k] = (o[k] || 0) + v; };
   add(c.total);
-  add(c.byLevel[line.level] ||= {});
+  const lvRec = (c.byLevel[line.level] ||= {});
+  add(lvRec);
+  lvRec.seasons = (lvRec.seasons || 0) + 1;
   a.amateurGamesPlayed = c.total.g || 0;
 }
 
@@ -407,6 +409,7 @@ export function syncAmateurFields(state, p, year = state.year) {
     const ea = a.earlyApplication;
     if (!ea) a.earlyApplication = { year, status: a.applied ? 'applied' : 'not_applied' };
     else if (['applied', 'not_applied'].includes(ea.status) && (ea.year === year || a.applied)) a.earlyApplication = { year, status: a.applied ? 'applied' : 'not_applied' };
+    if (a.applied && !a.earlyDraft?.applications?.some(x => x.year === year)) recordEarlyApplication(state, p, year);
   }
   if (lv !== 'college' || a.grade >= 4) { if (a.earlyApplication && a.earlyApplication.status === 'applied' && lv !== 'college') a.earlyApplication.status = 'closed'; }
   a.amateurGamesPlayed = a.amateurCareerStats?.total?.g ?? (a.stats || []).reduce((x, l) => x + (l.g || 0), 0);
@@ -430,10 +433,19 @@ export function migrateAmateurFields(state) {
       for (const line of a.stats || []) {
         c.seasons += 1;
         for (const [k, v] of Object.entries(line)) if (typeof v === 'number' && k !== 'year') { c.total[k] = (c.total[k] || 0) + v; (c.byLevel[line.level] ||= {})[k] = ((c.byLevel[line.level] ||= {})[k] || 0) + v; }
+        c.byLevel[line.level].seasons = (c.byLevel[line.level].seasons || 0) + 1;
       }
       a.amateurCareerStats = c;
     }
     syncAmateurFields(state, p);
+    // 구버전: 얼리 신청 기록이 이력에만 있던 선수 → 얼리드래프트 이력 생성
+    if (!a.earlyDraft && (a.applied || (a.history || []).some(h => h.event === '얼리 드래프트 신청'))) {
+      const y = (a.history || []).filter(h => h.event === '얼리 드래프트 신청').map(h => h.year).pop() ?? state.year;
+      recordEarlyApplication(state, p, y);
+      const app = a.earlyDraft.applications.at(-1);
+      if (p.draft?.type === 'early_draft_entry') Object.assign(app, { outcome: 'signed', round: p.draft.round, pickNo: p.draft.no, teamId: p.draft.teamId, bonus: p.draft.bonus });
+      else if (a.status === 'drafted') app.outcome = 'drafted';
+    }
   };
   for (const p of Object.values(state.amateurs || {})) fill(p);
   for (const p of Object.values(state.players || {})) if (p.amateur) {
@@ -443,4 +455,29 @@ export function migrateAmateurFields(state) {
     if (AMATEUR_TYPES[p.draft?.type]) p.amateur.amateurCareerType = p.draft.type; else if (keep) p.amateur.amateurCareerType = keep;
     p.amateur.draftEntryType = p.amateur.draftEntryType ?? null;
   }
+}
+
+// ---------------- 얼리드래프트 이력 ----------------
+/**
+ * 얼리드래프트 신청 이력(기록 전용 — 드래프트 가치·평가·계약에는 쓰지 않는다): 신청 시점의 학교·학년·대학 경력과 결과를 보존한다.
+ * a.earlyDraft = { applications: [{ year, school, grade, collegeSeasons, collegeGames, collegeStats, outcome, round, pickNo, teamId, bonus }] }
+ * outcome: applied(신청) → drafted(지명) → signed(입단) | refused(계약 거부) | undrafted_returned(미지명·대학 복귀)
+ */
+export function collegeExperience(p) {
+  const c = p.amateur?.amateurCareerStats?.byLevel?.college || {};
+  const games = c.g || 0;
+  return { seasons: c.seasons || 0, games, stats: c, level: clamp(games / 70, 0, 1) };
+}
+export function recordEarlyApplication(state, p, year = state.year) {
+  const a = p.amateur;
+  const ex = collegeExperience(p);
+  const ed = (a.earlyDraft ||= { applications: [] });
+  if (ed.applications.some(x => x.year === year)) return ed;
+  ed.applications.push({ year, school: a.schoolName, grade: a.grade, collegeSeasons: ex.seasons, collegeGames: ex.games, collegeStats: { ...ex.stats }, outcome: 'applied' });
+  return ed;
+}
+export function setEarlyOutcome(p, outcome, extra = {}, year = null) {
+  const app = p.amateur?.earlyDraft?.applications?.at(-1);
+  if (!app || (year != null && app.year !== year)) return; // 지난해 신청 기록은 건드리지 않는다
+  Object.assign(app, { outcome, ...extra });
 }

@@ -103,7 +103,7 @@ export { KEY_KO };
 /** 프로 적응 가능성 (성격·나이·아마추어 수준 기반 추정) */
 function adaptability(p) {
   const pers = { 성실: 8, 리더: 6, 침착: 6, 승부욕: 3, 평범: 0, 자유분방: -3, 예민: -6, 까다로움: -5 }[p.personality] ?? 0;
-  const lvl = { high_school: -4, college: 4, independent: 2, international: 0 }[p.amateur?.level] ?? 0;
+  const lvl = { high_school: -4, junior_college: 3, college: 4, independent: 2, international: 0 }[p.amateur?.level] ?? 0;
   return clamp(55 + pers + lvl + (p.age - 19) * 1.5, 20, 85);
 }
 
