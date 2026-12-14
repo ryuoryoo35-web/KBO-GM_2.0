@@ -7,7 +7,6 @@ export const LEVEL_KO = { high_school: '고교', junior_college: '2년제 대학
 export const GRAD_KO = { enrolled: '재학', expected: '졸업 예정', graduated: '졸업', left_early: '중퇴(조기 프로 진출)', not_applicable: '해당 없음' };
 export const ENTRY_KO = { regular: '졸업 예정자(자동 대상)', early: '얼리 드래프트(신청)', open: '신청 참가' };
 export const EARLY_KO = { applied: '신청함', not_applied: '신청 안 함', drafted: '신청 → 지명', signed: '신청 → 입단', undrafted_returned: '신청 → 미지명, 대학 복귀', refused_returned: '지명 후 계약 거부, 대학 복귀', closed: '종료' };
-export const EARLY_OUTCOME_KO = { applied: '신청', drafted: '지명', signed: '입단', refused: '계약 거부', undrafted_returned: '미지명 → 대학 복귀', refused_returned: '계약 거부 → 대학 복귀', undrafted_left: '미지명 → 대학 이탈', refused_left: '계약 거부 → 대학 이탈' };
 export const typeLabel = t => (t ? AMATEUR_TYPES[t]?.label || t : '-');
 
 /** 학교·학년·졸업·신청 요약 (짧은 한 줄) */
@@ -42,10 +41,7 @@ export function careerBlock(p) {
   const rows = Object.entries(by).map(([lv, x]) => p.isPitcher
     ? [LEVEL_KO[lv] || lv, x.g || 0, ((x.outs || 0) / 3).toFixed(1), x.outs ? ((x.er || 0) * 27 / x.outs).toFixed(2) : '-', x.so || 0, x.bb || 0, x.w || 0]
     : [LEVEL_KO[lv] || lv, x.g || 0, x.pa || 0, x.ab ? ((x.h || 0) / x.ab).toFixed(3) : '-', x.hr || 0, x.bb || 0, x.so || 0, x.sb || 0]);
-  const apps = a.earlyDraft?.applications || [];
-  const earlyRows = apps.map(x => [x.year, esc(`${x.school || '-'} ${x.grade}학년`), `${x.collegeSeasons}시즌 · ${x.collegeGames}경기`, esc(EARLY_OUTCOME_KO[x.outcome] || x.outcome), x.round ? `${x.round}라운드 ${x.pickNo}순위` : x.dev ? '육성' : '-']);
   return `${table(['항목', '내용'], kv.map(([k, v]) => [esc(k), esc(String(v))]))}
-    ${earlyRows.length ? `<h4>얼리 드래프트 신청 이력</h4>${table(['연도', '신청 당시 학교·학년', '신청 당시 대학 경력', '결과', '지명'], earlyRows, 'num-tbl')}` : ''}
     <h4>유형별 통산 기록 <small class="muted">(가상 기록)</small></h4>
     ${rows.length ? table(p.isPitcher ? ['소속', '경기', '이닝', 'ERA', '삼진', '볼넷', '승'] : ['소속', '경기', '타석', '타율', '홈런', '볼넷', '삼진', '도루'], rows, 'num-tbl') : '<p class="muted small">기록 없음</p>'}`;
 }

@@ -5,7 +5,7 @@ import { clamp } from '../core/rng.js';
 import { ruleValue, DEFAULT_RULES } from '../data/league-rules.js';
 import { AMATEUR_TYPES } from '../data/amateur.js';
 import { estimate, levelOf, scoutingReport } from './scouting.js';
-import { eligibility, entryType, hash01, syncAmateurFields, setEarlyOutcome } from './amateur.js';
+import { eligibility, entryType, hash01, syncAmateurFields } from './amateur.js';
 import { createContract, charge, minSalary, rulesOf } from './contracts.js';
 
 export const draftRules = state => state.rules?.draft || DEFAULT_RULES.draft;
@@ -115,7 +115,7 @@ export function makePick(state, teamId, aid) {
   if (d.picks.some(x => x.aid === aid)) throw new Error(`${p.name}: 이미 지명된 선수입니다.`);
   pk.aid = aid; pk.type = el.type; pk.name = p.name; pk.pos = p.pos;
   syncAmateurFields(state, p);
-  if (p.amateur.earlyApplication?.status === 'applied') { p.amateur.earlyApplication.status = 'drafted'; setEarlyOutcome(p, 'drafted', { round: pk.round, pickNo: pk.no, teamId }, d.year); }
+  if (p.amateur.earlyApplication?.status === 'applied') p.amateur.earlyApplication.status = 'drafted';
   p.amateur.status = 'drafted';
   p.amateur.draftedBy = teamId;
   p.amateur.history.push({ year: d.year, event: `${teamOf(state, teamId).short} ${pk.round}라운드 ${pk.no}순위 지명` });
@@ -320,7 +320,7 @@ export function refuseRookie(state, aid, why) {
   const sg = state.draft.signings[aid];
   sg.status = 'refused';
   const p = state.amateurs[aid];
-  if (p) { setEarlyOutcome(p, 'refused', {}, state.draft.year); p.amateur.status = 'refused'; p.amateur.history.push({ year: state.draft.year, event: `${teamOf(state, sg.teamId).short} 입단 ${why}` }); }
+  if (p) { p.amateur.status = 'refused'; p.amateur.history.push({ year: state.draft.year, event: `${teamOf(state, sg.teamId).short} 입단 ${why}` }); }
   const h = state.draftHistory?.[state.draft.year]?.picks.find(x => x.aid === aid);
   if (h) h.status = 'refused';
 }
@@ -354,7 +354,7 @@ export function signRookie(state, teamId, aid, { bonus = 0, dev = false } = {}) 
   p.education = AMATEUR_TYPES[careerType]?.education ?? (a.level === 'college' && a.grade >= 4 ? '대졸' : '고졸');
   a.amateurCareerType = careerType;
   a.graduationStatus = a.graduationStatus === 'expected' ? 'graduated' : a.graduationStatus === 'enrolled' ? 'left_early' : a.graduationStatus;
-  if (a.earlyApplication && ['applied', 'drafted'].includes(a.earlyApplication.status)) { a.earlyApplication.status = 'signed'; setEarlyOutcome(p, 'signed', { bonus, teamId, ...(sg ? { round: sg.round, pickNo: sg.no } : { dev: true }) }, year); }
+  if (a.earlyApplication && ['applied', 'drafted'].includes(a.earlyApplication.status)) a.earlyApplication.status = 'signed';
   p.teamHistory = [{ year, from: null, to: teamId, how: dev ? '육성 선수 입단' : '신인 드래프트 입단' }];
   p.draft = sg ? { year, round: sg.round, no: sg.no, teamId, bonus, type: state.draft?.picks?.find(x => x.aid === aid)?.type || state.draftHistory?.[year]?.picks.find(x => x.aid === aid)?.type || careerType || entryType(state, p) } : { year, round: null, no: null, teamId, bonus: 0, type: 'undrafted' };
   const years = ruleValue(dr.rookieContractYears) || 1;
