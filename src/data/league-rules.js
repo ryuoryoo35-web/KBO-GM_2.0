@@ -13,6 +13,7 @@ export const RULE_SOURCES = {
 Object.assign(RULE_SOURCES, {
   draft: 'OSEN 2025-09-17 기사(2026 KBO 신인 드래프트): "전면 드래프트 방식으로 총 11라운드", 1라운드 지명 순서는 "2024년 구단 순위 역순", 지명 대상자 1,261명 중 최대 110명 지명, 신인 지명권 트레이드 사례 3건·4개 지명권 이동. https://osen.co.kr/article/G1112658699',
   earlyDraft: '스포츠경향 2021-05-25 기사: 2023년 입단 신인(2022년 드래프트)부터 4년제·3년제 대학 2학년 재학생이 드래프트에 참가할 수 있는 얼리 드래프트 시행. https://sports.khan.co.kr/article/202105251500003',
+  juniorCollege: '일간스포츠 2022-08-25 기사(얼리 드래프트 시행): "지금까지 대학 2학년 선수가 지명받기 위해서는 2년제 대학의 야구부 소속이 유일한 답이었다", 2023 드래프트부터 4년제 대학 2학년도 별도 신청으로 지명 자격. https://isplus.com/article/view/isp202208250058 / OSEN 2025-09-18 기사: 2년제 부산과기대 선수 2명이 2026 드래프트에서 지명. https://osen.co.kr/article/G1112658693',
   minSalary2027: 'OSEN 2026-01-29 기사(KBO 이사회 규약 개정): 2027년부터 최저 연봉 3,300만원(기존 3,000만원), 구단별 소속선수 정원 65명 → 68명(2026시즌부터). https://osen.co.kr/article/G1112736163'
 });
 
@@ -65,6 +66,8 @@ export const DEFAULT_RULES = {
     allowPass: { value: true, verified: false, note: '지명 포기 허용. 게임 기본값' },
     date: { value: '09-01', verified: false, note: '드래프트 일자. 실제 2026 드래프트는 2025-09-17(정규시즌 막바지)에 열렸고, 이 게임의 정규시즌은 9월 중순에 끝나므로 같은 시점(시즌 종료 약 2주 전)인 9월 1일 이후 첫 경기일로 설정. 게임 기본값' },
     earlyEntry: { verified: true, source: 'earlyDraft', collegeYears: 2 },
+    juniorCollege: { verified: true, source: 'juniorCollege', years: 2, note: '2년제 대학은 2학년(졸업 예정)에 별도 신청 없이 지명 대상. 졸업 여부 세부 요건은 확인하지 못해 "2학년 = 졸업 예정"으로 처리' },
+    juniorCollegeFaAs: { value: '고졸', verified: false, note: '2년제 대학 졸업 선수의 FA 연한 구분(고졸 8년/대졸 7년)은 확인하지 못함. 게임 기본값' },
     earlyUndraftedReturn: { value: true, verified: false, note: '얼리 드래프트 미지명 선수의 대학 복귀 허용. 게임 기본값' },
     rookieContractYears: { value: 1, verified: false, note: '신인 계약 기간(계약금 + 1년 연봉 후 보류 선수). 게임 기본값' },
     signingDeadline: { value: 'offseason', verified: false, note: '신인 계약 마감: 오프시즌 개장 전까지 계약하지 못하면 지명권 소멸. 게임 기본값' },
@@ -90,6 +93,9 @@ export const DEFAULT_RULES = {
     collegePerGrade: { value: 45, verified: false, note: '대학 학년별 선수 수(게임 규모)' },
     independent: { value: 30, verified: false, note: '독립리그 신규 유입 인원/년(게임 규모)' },
     international: { value: 10, verified: false, note: '해외 출신 신청자/년(게임 규모)' },
+    jcPerGrade: { value: 20, verified: false, note: '2년제 대학 학년별 선수 수(게임 규모)' },
+    jcRate: { value: 0.12, verified: false, note: '미지명 고교 졸업 선수의 2년제 대학 진학 비율' },
+    jcTransferRate: { value: 0.25, verified: false, note: '미지명 2년제 졸업 선수의 4년제 3학년 편입 비율' },
     collegeRate: { value: 0.45, verified: false, note: '미지명 고교 졸업 선수의 대학 진학 비율' },
     independentRate: { value: 0.15, verified: false, note: '미지명 선수의 독립리그 진출 비율' }
   }

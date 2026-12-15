@@ -8,7 +8,7 @@ import { buildSchedule } from './season.js';
 import { initFrontOffice } from './front-office.js';
 import { initYouthSystem } from './youth.js';
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 export function makeCoaches(rng) {
   const r = () => Math.round(Math.max(20, Math.min(80, rng.normal(50, 9))));

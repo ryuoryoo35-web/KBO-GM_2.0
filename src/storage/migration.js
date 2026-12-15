@@ -5,6 +5,7 @@ import { buildDepth } from '../engines/ai.js';
 import { initFrontOffice } from '../core/front-office.js';
 import { initYouthSystem } from '../core/youth.js';
 import { DEFAULT_RULES } from '../data/league-rules.js';
+import { amRng, saveAmRng, generateAmateur, addSeasonLine, amateurSeasonLine, syncAmateurFields, migrateAmateurFields } from '../engines/amateur.js';
 
 /** MIGRATIONS[n] : 버전 n → n+1 변환 */
 export const MIGRATIONS = {
@@ -60,6 +61,31 @@ export const MIGRATIONS = {
     initYouthSystem(s);
     // 이미 드래프트 일자가 지난 시즌 도중 세이브: 다음 진행일에 드래프트가 열린다. 포스트시즌·오프시즌 세이브는 오프시즌 처리 때 자동 진행.
     return { ...s, version: 5 };
+  },
+  // v5 → v6: 드래프트 대상 유형 확장(2년제 대학 · 얼리드래프트 신청 상태 · 아마추어 경력 필드). 기존 선수 ID·계약·기록은 그대로
+  5: s => {
+    s.rules ||= JSON.parse(JSON.stringify(DEFAULT_RULES));
+    const r = s.rules;
+    r.draft ||= JSON.parse(JSON.stringify(DEFAULT_RULES.draft));
+    r.amateur ||= JSON.parse(JSON.stringify(DEFAULT_RULES.amateur));
+    for (const k of ['juniorCollege', 'juniorCollegeFaAs']) if (!r.draft[k]) r.draft[k] = JSON.parse(JSON.stringify(DEFAULT_RULES.draft[k]));
+    for (const k of ['jcPerGrade', 'jcRate', 'jcTransferRate']) if (!r.amateur[k]) r.amateur[k] = JSON.parse(JSON.stringify(DEFAULT_RULES.amateur[k]));
+    if (s.amateurs) {
+      // 2년제 대학 선수가 없는 세이브: 1·2학년 코호트를 아마추어 전용 난수로 만든다(1군 경기 난수에는 영향 없음)
+      if (!Object.values(s.amateurs).some(p => p.amateur?.level === 'junior_college')) {
+        const rng = amRng(s);
+        const n = r.amateur.jcPerGrade?.value ?? 20;
+        const year = s.phase === 'offseason' ? s.year + 1 : s.year;
+        for (let g = 1; g <= (r.draft.juniorCollege.years ?? 2); g++) for (let i = 0; i < n; i++) {
+          const p = generateAmateur(s, rng, { level: 'junior_college', grade: g, year });
+          addSeasonLine(p, amateurSeasonLine(rng, p, year - 1));
+          syncAmateurFields(s, p, year);
+        }
+        saveAmRng(s, rng);
+      }
+      migrateAmateurFields(s);
+    }
+    return { ...s, version: 6 };
   }
 };
 

@@ -13,15 +13,20 @@ export const REGIONS = ['서울', '경기', '인천', '강원', '충청', '전�
  */
 export const AMATEUR_TYPES = {
   high_school: { label: '고등학교 졸업', schoolType: '고등학교', age: [18, 19], entry: 'regular', quality: [-1.2, 3.6], education: '고졸', share: 0.62 },
+  junior_college: { label: '2년제 대학 졸업', schoolType: '2년제 대학', age: [20, 21], entry: 'regular', quality: [-1.4, 3.9], education: '전문대졸', share: 0.06, devBias: { ready: 1.5, technical: 1.3, lowCeilingStable: 1.2, highCeilingSlow: 0.6, volatile: 1.2 }, scoutSd: 1.05 },
   four_year_college: { label: '4년제 대학 졸업', schoolType: '4년제 대학', age: [22, 23], entry: 'regular', quality: [-0.8, 3.2], education: '대졸', share: 0.16 },
-  early_draft_entry: { label: '4년제 대학 얼리드래프트', schoolType: '4년제 대학', age: [20, 21], entry: 'early', quality: [-0.4, 3.8], education: '고졸', share: 0.05 },
+  early_draft_entry: { label: '4년제 대학 얼리드래프트', schoolType: '4년제 대학', age: [20, 21], entry: 'early', quality: [-0.4, 3.8], education: '고졸', share: 0.05, scoutSd: 1.25 },
   independent_league: { label: '독립리그', schoolType: '독립리그', age: [20, 27], entry: 'open', quality: [-2.5, 3.0], education: '고졸', share: 0.1 },
   international: { label: '해외 출신', schoolType: '해외', age: [18, 25], entry: 'open', quality: [-1.5, 4.2], education: '고졸', share: 0.04 }
 };
 // 잠재력 보정(potShift): 매년 큰 선수 풀에서 상위 선수를 고르는 구조라 보정 없이는 리그 전체 능력이 해마다 오른다.
 // 10시즌 시뮬레이션에서 1군 평균 능력·득점 환경이 v0.3과 비슷하게 유지되도록 맞춘 보정값(게임 밸런스 값).
-export const POT_SHIFT = { high_school: -25, four_year_college: -23, independent_league: -22, international: -23 };
-export const TYPE_ORDER = ['high_school', 'four_year_college', 'early_draft_entry', 'independent_league', 'international'];
+export const POT_SHIFT = { high_school: -25, junior_college: -23, four_year_college: -23, independent_league: -22, international: -23 };
+export const TYPE_ORDER = ['high_school', 'junior_college', 'four_year_college', 'early_draft_entry', 'independent_league', 'international'];
+// amateurCareerType 값(선수 경력 유형). 드래프트 참가 유형(draftEntryType: regular/early/open)과는 별개
+export const CAREER_TYPES = TYPE_ORDER;
+// 아마추어 레벨(level) → 학교 구분
+export const LEVEL_SCHOOL = { high_school: '고등학교', junior_college: '2년제 대학', college: '4년제 대학', independent: '독립리그', international: '해외' };
 
 // 성장 유형 (같은 잠재력이라도 성장 경로가 다르다)
 export const DEV_TYPES = {

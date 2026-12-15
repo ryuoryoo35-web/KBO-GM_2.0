@@ -5,7 +5,7 @@
 import { createRng, clamp } from '../core/rng.js';
 import { generatePlayer, calcOvr, battingValue } from './player.js';
 import { developPlayer } from './development.js';
-import { AMATEUR_TYPES, DEV_TYPES, DEV_TYPE_WEIGHTS, REGIONS, POT_SHIFT, schoolNameFor, collegeNameFor } from '../data/amateur.js';
+import { AMATEUR_TYPES, DEV_TYPES, DEV_TYPE_WEIGHTS, REGIONS, POT_SHIFT, LEVEL_SCHOOL, schoolNameFor, collegeNameFor } from '../data/amateur.js';
 import { ruleValue, DEFAULT_RULES } from '../data/league-rules.js';
 
 export const HIT_POT_KEYS = ['contact', 'power', 'eye', 'avoidK', 'gap', 'range', 'glove', 'arm'];
@@ -105,8 +105,9 @@ export function makePotRatings(rng, p, special = null) {
 
 /** 아마추어 선수 1명 생성 */
 export function generateAmateur(state, rng, { level, grade, year, region = null, used = null }) {
-  const t = level === 'college' ? AMATEUR_TYPES.four_year_college : level === 'independent' ? AMATEUR_TYPES.independent_league : level === 'international' ? AMATEUR_TYPES.international : AMATEUR_TYPES.high_school;
-  const age = level === 'high_school' ? 15 + grade : level === 'college' ? 18 + grade : level === 'independent' ? rng.int(t.age[0], t.age[1]) : rng.int(t.age[0], t.age[1]);
+  const schoolKey = typeKeyOfLevel(level);
+  const t = AMATEUR_TYPES[schoolKey];
+  const age = level === 'high_school' ? 15 + grade : (level === 'college' || level === 'junior_college') ? 18 + grade : rng.int(t.age[0], t.age[1]);
   const pos = rng.weighted(POS_WEIGHTS);
   const q = rng.normal(t.quality[0], t.quality[1]);
   const p = generatePlayer(rng, { pos, age, quality: q, used, foreign: false });
@@ -122,9 +123,10 @@ export function generateAmateur(state, rng, { level, grade, year, region = null,
     const part = rng.pick(['팔꿈치', '어깨', '허리', '발목', '햄스트링', '무릎']);
     p.injuryHistory.push({ year: year - rng.int(0, 2), dayNo: -9999, name: `${part} 부상(아마추어)`, part, days: rng.int(14, 120) });
   }
-  applyDevType(rng, p, rng.weighted(DEV_TYPE_WEIGHTS));
+  // 유형별 성장 경향: 고정 보너스가 아니라 성장 유형이 나올 확률만 조정(devBias)
+  const weights = t.devBias ? DEV_TYPE_WEIGHTS.map(([k, w]) => [k, w * (t.devBias[k] ?? 1)]) : DEV_TYPE_WEIGHTS;
+  applyDevType(rng, p, rng.weighted(weights));
   const reg = region || rng.pick(REGIONS);
-  const schoolKey = level === 'college' ? 'four_year_college' : level === 'independent' ? 'independent_league' : level;
   // 상위 재능일수록 보정을 약하게(최상위 지명의 가치 유지 → 하위 팀이 드래프트로 전력을 되찾을 수 있음), 하위 재능은 강하게
   const z = (q - t.quality[0]) / t.quality[1];
   shiftPotential(p, Math.round((POT_SHIFT[schoolKey] ?? -6) * clamp(1.1 - 0.3 * z, 0.35, 1.5)));
@@ -132,16 +134,17 @@ export function generateAmateur(state, rng, { level, grade, year, region = null,
     level, grade, region: reg,
     schoolName: schoolNameFor(rng, schoolKey, reg),
     highSchool: level === 'high_school' ? null : `${schoolNameFor(rng, 'high_school', reg)}`,
-    enrollYear: level === 'college' ? year - grade + 1 : null,
+    enrollYear: (level === 'college' || level === 'junior_college') ? year - grade + 1 : null,
     proIntent: Math.round(clamp(rng.normal(level === 'high_school' ? 70 : 78, 18), 5, 100)), // 프로 진출 의사
     wantBonus: Math.round(clamp(rng.normal(1, 0.15), 0.7, 1.45) * 100) / 100,           // 희망 계약금 배율
     visibility: 0,
     applied: false,
     status: 'active',
-    history: [{ year, event: level === 'high_school' ? `${grade}학년` : level === 'college' ? `대학 ${grade}학년` : AMATEUR_TYPES[schoolKey].label }],
+    history: [{ year, event: level === 'high_school' ? `${grade}학년` : level === 'college' ? `대학 ${grade}학년` : level === 'junior_college' ? `2년제 대학 ${grade}학년` : AMATEUR_TYPES[schoolKey].label }],
     stats: []
   };
   p.amateur.visibility = visibilityOf(p);
+  syncAmateurFields(state, p, year);
   state.amateurs[p.id] = p;
   return p;
 }
@@ -149,7 +152,7 @@ export function generateAmateur(state, rng, { level, grade, year, region = null,
 /** 주목도(0~1): 능력이 뛰어나고 고학년일수록 누구나 아는 선수 */
 export function visibilityOf(p) {
   const a = p.amateur;
-  const lvl = a.level === 'high_school' ? (a.grade - 1) * 0.08 : a.level === 'college' ? 0.1 : a.level === 'international' ? -0.1 : 0;
+  const lvl = a.level === 'high_school' ? (a.grade - 1) * 0.08 : a.level === 'college' ? 0.1 : a.level === 'junior_college' ? 0.04 : a.level === 'international' ? -0.1 : 0;
   return Math.round(clamp((p.potential - 62) / 22 + (p.ovr - 40) / 40 + lvl, 0, 1) * 100) / 100;
 }
 
@@ -158,6 +161,7 @@ export function entryType(state, p, year = state.year) {
   const a = p.amateur;
   if (!a || a.status !== 'active') return null;
   if (a.level === 'high_school') return a.grade >= 3 ? 'high_school' : null;
+  if (a.level === 'junior_college') return a.grade >= jcYears(state) ? 'junior_college' : null;
   if (a.level === 'college') {
     if (a.grade >= 4) return 'four_year_college';
     const yrs = state.rules?.draft?.earlyEntry?.collegeYears ?? 2;
@@ -175,6 +179,7 @@ export function eligibility(state, p) {
   if (a.status !== 'active') return { ok: false, reason: '이미 지명·계약된 선수입니다' };
   if (a.optOut) return { ok: false, reason: '프로 진출 의사 없음(진학·해외 진출 희망)' };
   if (a.level === 'high_school' && a.grade < 3) return { ok: false, reason: `고교 ${a.grade}학년(졸업 예정자만 참가)` };
+  if (a.level === 'junior_college' && a.grade < jcYears(state)) return { ok: false, reason: `2년제 대학 ${a.grade}학년(졸업 예정자만 참가)` };
   if (a.level === 'college' && a.grade < 4) {
     const yrs = state.rules?.draft?.earlyEntry?.collegeYears ?? 2;
     if (a.grade < yrs) return { ok: false, reason: `대학 ${a.grade}학년(얼리 드래프트는 ${yrs}학년부터)` };
@@ -189,8 +194,9 @@ export function draftPool(state) {
 
 /** 가상 아마추어 시즌 기록 (능력치 기반 + 편차; 실제 기록 아님) */
 export function amateurSeasonLine(rng, p, year) {
-  const g = p.amateur.level === 'high_school' ? rng.int(18, 32) : p.amateur.level === 'college' ? rng.int(25, 40) : rng.int(30, 60);
-  const lvlBoost = p.amateur.level === 'high_school' ? 6 : p.amateur.level === 'college' ? 3 : 0; // 아마추어 상대 수준 보정
+  const lv = p.amateur.level;
+  const g = lv === 'high_school' ? rng.int(18, 32) : (lv === 'college' || lv === 'junior_college') ? rng.int(25, 40) : rng.int(30, 60);
+  const lvlBoost = lv === 'high_school' ? 6 : lv === 'junior_college' ? 4 : lv === 'college' ? 3 : 0; // 아마추어 상대 수준 보정
   if (p.isPitcher) {
     const v = (p.ovr + lvlBoost - 45) / 12 + rng.normal(0, 0.45);
     const outs = Math.round(g * (p.pos === 'SP' ? rng.int(12, 18) : rng.int(3, 6)));
@@ -219,9 +225,10 @@ export function initAmateurs(state) {
   const used = null;
   for (let g = 1; g <= 3; g++) for (let i = 0; i < ruleValue(r.hsPerGrade); i++) generateAmateur(state, rng, { level: 'high_school', grade: g, year, used });
   for (let g = 1; g <= 4; g++) for (let i = 0; i < ruleValue(r.collegePerGrade); i++) generateAmateur(state, rng, { level: 'college', grade: g, year, used });
+  for (let g = 1; g <= jcYears(state); g++) for (let i = 0; i < jcPerGrade(state); i++) generateAmateur(state, rng, { level: 'junior_college', grade: g, year, used });
   for (let i = 0; i < ruleValue(r.independent) * 2; i++) generateAmateur(state, rng, { level: 'independent', grade: 0, year, used });
   for (let i = 0; i < ruleValue(r.international); i++) generateAmateur(state, rng, { level: 'international', grade: 0, year, used });
-  for (const p of Object.values(state.amateurs)) p.amateur.stats.push(amateurSeasonLine(rng, p, year - 1));
+  for (const p of Object.values(state.amateurs)) addSeasonLine(p, amateurSeasonLine(rng, p, year - 1));
   prepareApplications(state, rng);
   saveAmRng(state, rng);
 }
@@ -237,9 +244,11 @@ export function prepareApplications(state, rng) {
       // 자신의 가치(주목도)와 프로 진출 의사가 높을수록 신청. 신청하지 않으면 자동 참가 대상이 아니다.
       const pr = clamp(-0.25 + a.visibility * 0.9 + (a.proIntent - 60) / 120 + (a.grade - yrs) * 0.05, 0.01, 0.85);
       a.applied = rng.chance(pr);
+      a.earlyApplication = { year: state.year, status: a.applied ? 'applied' : 'not_applied' };
       if (a.applied) a.history.push({ year: state.year, event: '얼리 드래프트 신청' });
     } else a.applied = false;
     if (a.level === 'high_school' && a.grade >= 3 && a.proIntent < 22) { a.optOut = true; a.history.push({ year: state.year, event: '대학 진학 희망(드래프트 불참)' }); }
+    syncAmateurFields(state, p);
   }
 }
 
@@ -261,39 +270,51 @@ export function progressAmateurs(state) {
       if (wasEligible || refused) {
         const roll = rng.next();
         const cr = ruleValue(r.collegeRate) + (refused || a.optOut ? 0.4 : 0);
+        const jr = ruleValue(r.jcRate ?? DEFAULT_RULES.amateur.jcRate);
         if (roll < cr) toCollege(rng, p, year);
-        else if (roll < cr + ruleValue(r.independentRate)) toIndependent(p, year);
+        else if (roll < cr + jr) toJuniorCollege(rng, p, year);
+        else if (roll < cr + jr + ruleValue(r.independentRate)) toIndependent(p, year);
         else { removed.push(p.id); continue; }
       }
+    } else if (a.level === 'junior_college' && a.grade >= jcYears(state)) {
+      // 미지명 2년제 졸업: 4년제 3학년 편입 · 독립리그 · 선수 생활 중단
+      const roll = rng.next();
+      const tr = ruleValue(r.jcTransferRate ?? DEFAULT_RULES.amateur.jcTransferRate);
+      if (roll < tr) transferToFourYear(rng, p, year);
+      else if (roll < tr + 0.3) toIndependent(p, year);
+      else { removed.push(p.id); continue; }
     } else if (a.level === 'college' && a.grade >= 4) {
       if (rng.chance(0.35)) toIndependent(p, year); else { removed.push(p.id); continue; }
     } else if (a.level === 'college' && a.applied && (wasEligible || refused)) {
       if (!ruleValue(dr.earlyUndraftedReturn)) { if (rng.chance(0.4)) toIndependent(p, year); else { removed.push(p.id); continue; } }
-      else a.history.push({ year, event: '얼리 드래프트 미지명 → 대학 복귀' });
+      else { a.history.push({ year, event: '얼리 드래프트 미지명 → 대학 복귀' }); a.earlyApplication = { ...(a.earlyApplication || { year }), status: refused ? 'refused_returned' : 'undrafted_returned' }; }
     } else if (a.level === 'independent') {
       if (p.age >= 27 || (p.age >= 24 && rng.chance(0.35))) { removed.push(p.id); continue; }
     } else if (a.level === 'international') { removed.push(p.id); continue; }
     a.status = 'active'; a.applied = false; a.optOut = false;
-    if (a.level === 'high_school' || a.level === 'college') a.grade += 1;
+    if (a.level === 'high_school' || a.level === 'college' || a.level === 'junior_college') a.grade += 1;
     // 아마추어 1년 성장 (프로와 같은 성장 모델, 출장 기회 0.7, 아마추어 지도자 수준 45)
     developPlayer(rng, p, { playing: 0.7, coach: { hitting: 45, pitching: 45, fielding: 45, development: 45 } });
     p.amateur.visibility = visibilityOf(p);
     if (a.level === 'college' && a.grade === 1) a.history.push({ year: year + 1, event: '대학 입학' });
-    p.amateur.stats.push(amateurSeasonLine(rng, p, year));
-    if (p.amateur.stats.length > 4) p.amateur.stats.shift();
+    addSeasonLine(p, amateurSeasonLine(rng, p, year));
+    syncAmateurFields(state, p, year + 1);
   }
   for (const id of removed) delete state.amateurs[id];
   // 규모 유지: 대학 학년별·독립리그 인원이 설정 규모를 크게 넘으면 주목도가 낮은 선수부터 정리(선수 생활 중단)
   const trim = (list, cap) => { if (list.length <= cap) return; list.sort((x, y) => x.amateur.visibility - y.amateur.visibility || x.potential - y.potential); for (const p of list.slice(0, list.length - cap)) delete state.amateurs[p.id]; };
   for (let g = 1; g <= 4; g++) trim(Object.values(state.amateurs).filter(p => p.amateur.level === 'college' && p.amateur.grade === g), Math.round(ruleValue(r.collegePerGrade) * 1.4));
+  for (let g = 1; g <= jcYears(state); g++) trim(Object.values(state.amateurs).filter(p => p.amateur.level === 'junior_college' && p.amateur.grade === g), Math.round(jcPerGrade(state) * 1.4));
   trim(Object.values(state.amateurs).filter(p => p.amateur.level === 'independent'), ruleValue(r.independent) * 3);
   // 새 유입: 고교 1학년, 대학 신입(부족분), 독립리그, 해외
   for (let i = 0; i < ruleValue(r.hsPerGrade); i++) generateAmateur(state, rng, { level: 'high_school', grade: 1, year: year + 1 });
   const fresh = Object.values(state.amateurs).filter(p => p.amateur.level === 'college' && p.amateur.grade === 1).length;
   for (let i = fresh; i < ruleValue(r.collegePerGrade); i++) generateAmateur(state, rng, { level: 'college', grade: 1, year: year + 1 });
+  const freshJc = Object.values(state.amateurs).filter(p => p.amateur.level === 'junior_college' && p.amateur.grade === 1).length;
+  for (let i = freshJc; i < jcPerGrade(state); i++) generateAmateur(state, rng, { level: 'junior_college', grade: 1, year: year + 1 });
   for (let i = 0; i < ruleValue(r.independent); i++) generateAmateur(state, rng, { level: 'independent', grade: 0, year: year + 1 });
   for (let i = 0; i < ruleValue(r.international); i++) generateAmateur(state, rng, { level: 'international', grade: 0, year: year + 1 });
-  for (const p of Object.values(state.amateurs)) if (!p.amateur.stats.length) p.amateur.stats.push(amateurSeasonLine(rng, p, year));
+  for (const p of Object.values(state.amateurs)) if (!p.amateur.stats.length) { addSeasonLine(p, amateurSeasonLine(rng, p, year)); syncAmateurFields(state, p, year + 1); }
   saveAmRng(state, rng);
 }
 
@@ -304,10 +325,128 @@ function toCollege(rng, p, year) {
   a.schoolName = collegeNameFor(rng, a.region);
   a.history.push({ year: year + 1, event: `${a.schoolName} 진학` });
 }
+function toJuniorCollege(rng, p, year) {
+  const a = p.amateur;
+  a.highSchool = a.schoolName;
+  a.level = 'junior_college'; a.grade = 0; a.enrollYear = year + 1;
+  a.schoolName = schoolNameFor(rng, 'junior_college', a.region);
+  a.history.push({ year: year + 1, event: `${a.schoolName} 진학(2년제)` });
+}
+/** 2년제 졸업 → 4년제 3학년 편입 (2년 이수를 인정) */
+function transferToFourYear(rng, p, year) {
+  const a = p.amateur;
+  a.juniorCollege = { schoolName: a.schoolName, enrollYear: a.enrollYear, graduated: year };
+  a.level = 'college'; a.grade = 2; a.enrollYear = year + 1; a.transfer = true;
+  a.schoolName = collegeNameFor(rng, a.region);
+  a.history.push({ year: year + 1, event: `${a.juniorCollege.schoolName} 졸업 → ${a.schoolName} 3학년 편입` });
+}
 function toIndependent(p, year) {
   const a = p.amateur;
   if (a.level === 'high_school') a.highSchool = a.schoolName;
+  if (a.level === 'junior_college') a.juniorCollege = { schoolName: a.schoolName, enrollYear: a.enrollYear, graduated: year };
   a.level = 'independent'; a.grade = 0;
   a.schoolName = '독립리그';
   a.history.push({ year: year + 1, event: '독립리그 입단' });
+}
+
+// ---------------- 드래프트 대상 유형 · 아마추어 경력 필드 ----------------
+
+const jcYears = state => (state.rules?.draft?.juniorCollege?.years ?? DEFAULT_RULES.draft.juniorCollege.years);
+const jcPerGrade = state => ruleValue(state.rules?.amateur?.jcPerGrade ?? DEFAULT_RULES.amateur.jcPerGrade);
+
+/** 아마추어 레벨 → 유형 키 */
+export function typeKeyOfLevel(level) {
+  return level === 'college' ? 'four_year_college' : level === 'junior_college' ? 'junior_college' : level === 'independent' ? 'independent_league' : level === 'international' ? 'international' : 'high_school';
+}
+
+/** 아마추어 시즌 기록 추가: 최근 4시즌은 상세, 통산은 유형(레벨)별 합계로 보존 */
+export function addSeasonLine(p, line) {
+  const a = p.amateur;
+  a.stats.push(line);
+  if (a.stats.length > 4) a.stats.shift();
+  const c = (a.amateurCareerStats ||= { seasons: 0, total: {}, byLevel: {} });
+  c.seasons += 1;
+  const add = (o) => { for (const [k, v] of Object.entries(line)) if (typeof v === 'number' && k !== 'year') o[k] = (o[k] || 0) + v; };
+  add(c.total);
+  add(c.byLevel[line.level] ||= {});
+  a.amateurGamesPlayed = c.total.g || 0;
+}
+
+/**
+ * 아마추어 경력 필드 계산(생성·학년 진행·신청·마이그레이션 때 호출). 모든 값은 level·grade·applied 에서 유도되므로
+ * 다시 계산해도 같은 결과가 나온다.
+ * amateurCareerType: high_school | junior_college | four_year_college | early_draft_entry | independent_league | international
+ * draftEntryType: regular(졸업 예정 자동 대상) | early(신청 필요) | open(신청자) | null(올해 대상 아님)
+ * graduationStatus: enrolled | expected | graduated | left_early | not_applicable
+ */
+export function syncAmateurFields(state, p, year = state.year) {
+  const a = p.amateur;
+  if (!a) return p;
+  const yrs = state.rules?.draft?.earlyEntry?.collegeYears ?? 2;
+  const jy = jcYears(state);
+  const lv = a.level;
+  const early = lv === 'college' && a.grade < 4 && a.grade >= yrs && a.applied;
+  a.amateurCareerType = early ? 'early_draft_entry' : typeKeyOfLevel(lv);
+  a.schoolType = LEVEL_SCHOOL[lv] || null;
+  a.collegeEnrollmentYear = (lv === 'college' || lv === 'junior_college') ? a.enrollYear ?? null : (a.juniorCollege?.enrollYear ?? null);
+  a.collegeYearsCompleted = lv === 'college' ? a.grade : lv === 'junior_college' ? a.grade : a.juniorCollege ? jy : 0;
+  if (a.status === 'signed' || a.status === 'drafted') {
+    // 지명·입단 시점 값 유지
+  } else if (lv === 'high_school') a.graduationStatus = a.grade >= 3 ? 'expected' : 'enrolled';
+  else if (lv === 'junior_college') a.graduationStatus = a.grade >= jy ? 'expected' : 'enrolled';
+  else if (lv === 'college') a.graduationStatus = a.grade >= 4 ? 'expected' : 'enrolled';
+  else a.graduationStatus = 'not_applicable';
+  const et = entryType(state, p, year);
+  a.draftEntryType = !et ? null : et === 'early_draft_entry' ? 'early' : (et === 'independent_league' || et === 'international') ? 'open' : 'regular';
+  a.draftEligibilityYear = lv === 'high_school' ? year + Math.max(0, 3 - a.grade)
+    : lv === 'junior_college' ? year + Math.max(0, jy - a.grade)
+    : lv === 'college' ? (a.grade >= 4 || (a.applied && a.grade >= yrs) ? year : year + Math.max(0, yrs - a.grade))
+    : year;
+  // 얼리 신청 기록: 이번 시즌 기록이면 신청 여부를 따라가고(신청·미신청), 결과 상태(지명·복귀 등)는 그대로 둔다. 새 시즌 기록은 prepareApplications 가 만든다
+  if (lv === 'college' && a.grade >= yrs && a.grade < 4 && a.status === 'active') {
+    const ea = a.earlyApplication;
+    if (!ea) a.earlyApplication = { year, status: a.applied ? 'applied' : 'not_applied' };
+    else if (['applied', 'not_applied'].includes(ea.status) && (ea.year === year || a.applied)) a.earlyApplication = { year, status: a.applied ? 'applied' : 'not_applied' };
+  }
+  if (lv !== 'college' || a.grade >= 4) { if (a.earlyApplication && a.earlyApplication.status === 'applied' && lv !== 'college') a.earlyApplication.status = 'closed'; }
+  a.amateurGamesPlayed = a.amateurCareerStats?.total?.g ?? (a.stats || []).reduce((x, l) => x + (l.g || 0), 0);
+  return p;
+}
+
+/** 경력 유형(프로 선수 포함). 아마추어 기록이 없는 초기 생성 선수는 학력으로 추정(기본값) */
+export function careerTypeOf(p) {
+  if (p.amateur?.amateurCareerType) return p.amateur.amateurCareerType;
+  if (p.foreign) return 'international';
+  return p.education === '대졸' ? 'four_year_college' : p.education === '전문대졸' ? 'junior_college' : 'high_school';
+}
+
+/** 구버전 아마추어 기록 → 경력 필드 채우기 (세이브 v6) */
+export function migrateAmateurFields(state) {
+  const fill = p => {
+    const a = p.amateur;
+    if (!a) return;
+    if (!a.amateurCareerStats) {
+      const c = { seasons: 0, total: {}, byLevel: {} };
+      for (const line of a.stats || []) {
+        c.seasons += 1;
+        for (const [k, v] of Object.entries(line)) if (typeof v === 'number' && k !== 'year') { c.total[k] = (c.total[k] || 0) + v; (c.byLevel[line.level] ||= {})[k] = ((c.byLevel[line.level] ||= {})[k] || 0) + v; }
+      }
+      a.amateurCareerStats = c;
+    }
+    syncAmateurFields(state, p);
+  };
+  for (const p of Object.values(state.amateurs || {})) fill(p);
+  for (const p of Object.values(state.players || {})) if (p.amateur) {
+    const keep = p.amateur.amateurCareerType;
+    fill(p);
+    // 입단 선수: 지명 당시 유형을 보존(draft.type 이 있으면 그것)
+    if (AMATEUR_TYPES[p.draft?.type]) p.amateur.amateurCareerType = p.draft.type; else if (keep) p.amateur.amateurCareerType = keep;
+    p.amateur.draftEntryType = p.amateur.draftEntryType ?? null;
+  }
+}
+
+/** 학력 표시: 얼리드래프트로 입단한 선수는 'ㅇㅇ대(얼리)' (FA 연한 판정용 education 값은 그대로) */
+export function educationLabel(p) {
+  if (p.amateur?.amateurCareerType === 'early_draft_entry' && p.amateur.schoolName) return `${p.amateur.schoolName}(얼리)`;
+  return p.education || '';
 }

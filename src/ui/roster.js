@@ -1,4 +1,6 @@
 // 로스터(1군·2군·부상자)와 선수 상세
+import { careerBlock } from './amateur-career.js';
+import { educationLabel } from '../engines/amateur.js';
 import { esc, teamChip, playerLink, bar, r, table, money } from './dom.js';
 import { userTeam, getTeam } from '../core/game-state.js';
 import { POS_KO, defenseAt, FIELD_POSITIONS, PITCH_KO, BAT_DIRECTIONS, growthStage } from '../engines/player.js';
@@ -104,7 +106,7 @@ function playerView(s, params) {
   return `<section class="card player-head" style="--c1:${esc(t?.colors[0] || '#333')};--c2:${esc(t?.colors[1] || '#666')}">
     <div><h2>${esc(p.name)} ${p.retired ? '<span class="tag">은퇴</span>' : ''}</h2>
       <p>${t ? teamChip(t, false) : ''} · ${esc(POS_KO[p.pos])} · ${p.age}세 · ${hand(p)} · ${esc(p.nationality)}${p.foreign ? ' (외국인)' : ''}</p>
-      <p class="muted">성격: ${esc(p.personality)} · 1군 경력 ${p.serviceYears}년 · 연봉 ${money(p.salary)} · 부상 위험 ${p.injuryProne >= 65 ? '높음' : p.injuryProne <= 35 ? '낮음' : '보통'}</p>
+      <p class="muted">성격: ${esc(p.personality)}${p.foreign ? '' : ` · 학력 ${esc(educationLabel(p))}`} · 1군 경력 ${p.serviceYears}년 · 연봉 ${money(p.salary)} · 부상 위험 ${p.injuryProne >= 65 ? '높음' : p.injuryProne <= 35 ? '낮음' : '보통'}</p>
       <p class="muted">${p.heightCm}cm · ${p.weightKg}kg · 성장 단계: ${esc(growthStage(p.age))} · 컨디션 ${Math.round(p.condition ?? 100)} · 피로도 ${Math.round(p.fatigue || 0)} · 사기 ${Math.round(p.morale ?? 70)}</p>
       ${p.isPitcher
         ? `<p class="muted">직구 평균 ${p.pitch.velocity}km/h · ${p.pitch.gbTend > 8 ? '땅볼형' : p.pitch.gbTend < -8 ? '뜬공형' : '균형형'} · 한계 투구수 약 ${pitchLimit(p, p.pos === 'SP')}구</p>`
@@ -137,6 +139,7 @@ function youthBlock(s, p) {
       ? table(['연도', '팀', '경기', '선발', '승', '패', '이닝', 'ERA', '삼진', '볼넷'], rows.filter(x => x.pit).map(x => [x.year + (x.cur ? '*' : ''), teamChip(getTeam(s, x.teamId)), x.pit.g, x.pit.gs, x.pit.w, x.pit.l, ipString(x.pit.outs), x.pit.outs ? fmt2(x.pit.er * 27 / x.pit.outs) : '-', x.pit.so, x.pit.bb]), 'num-tbl')
       : table(['연도', '팀', '경기', '타석', '타율', '홈런', '타점', '볼넷', '삼진'], rows.filter(x => x.bat).map(x => [x.year + (x.cur ? '*' : ''), teamChip(getTeam(s, x.teamId)), x.bat.g, x.bat.pa, fmt3(x.bat.h / Math.max(1, x.bat.ab)), x.bat.hr, x.bat.rbi, x.bat.bb, x.bat.so]), 'num-tbl')));
   }
+  if (p.amateur) parts.push(`<details><summary class="small">아마추어 경력 · 유형별 기록</summary>${careerBlock(p)}</details>`);
   return parts.length ? `<section class="card"><h3>입단·육성</h3>${parts.join('')}</section>` : '';
 }
 

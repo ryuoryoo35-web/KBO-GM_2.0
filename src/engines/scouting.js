@@ -74,7 +74,10 @@ export function estimate(state, team, p, level = null) {
   const teamKey = team?.id || 'LEAGUE';
   const lv = level ?? (team ? levelOf(team, p.id) : 2);
   if (!lv) return null;
-  const sd = LEVEL_SD[lv];
+  const base = LEVEL_SD[lv];
+  // 유형별 평가 불확실성: 얼리드래프트(대학 기록이 짧음)는 잠재력 오차가 크다 (AMATEUR_TYPES[].scoutSd)
+  const tSd = p.amateur ? (AMATEUR_TYPES[p.amateur.amateurCareerType]?.scoutSd ?? 1) : 1;
+  const sd = tSd === 1 ? base : { cur: base.cur * (1 + (tSd - 1) * 0.4), pot: base.pot * tSd };
   const f = k => (team ? skillFactor(scoutSkill(team, domainOf(p, k))) : 1);
   const z = k => hashNormal(p.scoutSeed ?? p.id, teamKey, k);
   const unit = k => (k === 'velocity' ? 0.35 : 1);
@@ -196,7 +199,7 @@ export function scoutRegion(state, teamId, region, rng) {
   const found = [];
   const cands = Object.values(state.amateurs).filter(p => p.amateur.region === region && p.amateur.status === 'active' && !levelOf(team, p.id));
   for (const p of cands) {
-    const elig = eligibility(state, p).ok || (p.amateur.level === 'high_school' && p.amateur.grade === 2) || (p.amateur.level === 'college' && p.amateur.grade >= 2);
+    const elig = eligibility(state, p).ok || (p.amateur.level === 'high_school' && p.amateur.grade === 2) || (p.amateur.level === 'college' && p.amateur.grade >= 2) || p.amateur.level === 'junior_college';
     const pr = clamp((0.25 + p.amateur.visibility * 0.5) * local / skill * (elig ? 1 : 0.4), 0.02, 0.9);
     const roll = rng ? rng.next() : hash01(p.scoutSeed, teamId, region, team.scouting.regions[region]);
     if (roll < pr) { discover(team, p.id, 1); found.push(p.id); }

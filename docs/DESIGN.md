@@ -105,6 +105,7 @@ state = {
 - `engines/training.js`: 훈련 프로그램·강도·부작용·부상 배율, 시설, 성장 이력(`devHistory`), 포지션 전환, AI 육성 계획
 - `core/youth.js`: 시즌 흐름 연결(드래프트 당일 자동 진행, 오프시즌 신인 계약 마감·입단·선수단 정리·운영 방향 재검토), 사용자 행동(지명·계약·등록/말소·육성 선수 승격/방출)
 - 규칙값은 `data/league-rules.js`의 `draft`·`development`·`amateur` 블록. 공식 확인한 값은 `verified: true`와 출처(`RULE_SOURCES`), 나머지는 게임 기본값으로 설정에서 바꿀 수 있다
+- v0.4.1: 2년제 대학 유형, 아마추어 경력 필드(`amateurCareerType`·`graduationStatus`·`draftEntryType`·`earlyApplication`·`amateurCareerStats` 등), 유형별 성장 경향(`devBias`)·평가 오차(`scoutSd`), 세이브 v6 (`docs/V0.4.1_REPORT.md`)
 - 세이브 v5: `MIGRATIONS[4]`가 규칙 블록과 아마추어·스카우팅·지명권·2군 상태를 추가하고 기존 선수 ID·계약·기록은 그대로 둔다
 
 ## 5. 시즌

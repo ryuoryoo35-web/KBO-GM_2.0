@@ -1,6 +1,7 @@
 // v0.4 장기 시뮬레이션: 신인 생성 · 드래프트 · 신인 계약 · 2군 · 성장 · AI 육성 지표 (기본 12시즌)
 // 사용: node scripts/draft-sim.js [seed] [seasons]
 import { createNewGame } from '../src/core/game-state.js';
+import { TYPE_ORDER, AMATEUR_TYPES } from '../src/data/amateur.js';
 import { simDay, simPostseasonGame, startNextSeason } from '../src/core/season.js';
 import { finishOffseason } from '../src/core/front-office.js';
 
@@ -30,7 +31,7 @@ for (let y = 0; y < seasons; y++) {
   rows.push({
     year, rpg: (runs / games).toFixed(2), winSD: sd(pct).toFixed(3), hOvr: f1(mean(first.filter(p => !p.isPitcher).map(p => p.ovr))), pOvr: f1(mean(first.filter(p => p.isPitcher).map(p => p.ovr))),
     pool: h.poolSize, picks: picked.length, passed: h.picks.filter(x => x.passed).length, signRate: `${Math.round(signed.length / picked.length * 100)}%`,
-    HS: types.high_school || 0, UNI: types.four_year_college || 0, EARLY: types.early_draft_entry || 0, IND: types.independent_league || 0, INTL: types.international || 0,
+    HS: types.high_school || 0, JC: types.junior_college || 0, UNI: types.four_year_college || 0, EARLY: types.early_draft_entry || 0, IND: types.independent_league || 0, INTL: types.international || 0,
     dev: s.teams.reduce((a, t) => a + t.devRoster.length, 0), roster: f1(mean(s.teams.map(t => t.roster.length))),
     prospMin: Math.min(...prospects), prospMax: Math.max(...prospects)
   });
@@ -59,6 +60,21 @@ const roundRows = Object.entries(byRound).map(([r, list]) => {
 });
 console.log('드래프트 출신 추적 (지명 후 3년 이상 지난 선수)');
 console.table(roundRows);
+
+// 유형별 지명·성과 (전체 시즌)
+const allDrafted = Object.values(s.players).filter(p => p.draft?.round);
+const typeRows = TYPE_ORDER.map(k => {
+  const list = allDrafted.filter(p => p.draft.type === k);
+  const old = list.filter(p => p.draft.year <= s.year - 3);
+  const deb = old.filter(p => debut(p).length);
+  const r1 = list.filter(p => p.draft.round === 1).length;
+  return { 유형: AMATEUR_TYPES[k].label, 지명: list.length, 비율: `${Math.round(list.length / Math.max(1, allDrafted.length) * 100)}%`, '1R': r1, '평균 순번': f1(mean(list.map(p => p.draft.no))), '입단 나이': f1(mean(list.map(p => p.age - (s.year - p.draft.year)))), '3년+ 데뷔율': old.length ? `${Math.round(deb.length / old.length * 100)}%` : '-', '현재 OVR': f1(mean(list.filter(p => !p.retired).map(p => p.ovr))) };
+});
+console.log('유형별 지명 결과');
+console.table(typeRows);
+const byStrat = {};
+for (const p of allDrafted) { const st = (s.draftHistory?.[p.draft.year]?.strategies?.[p.draft.teamId]) || s.teams.find(t => t.id === p.draft.teamId)?.strategy; const o = (byStrat[st] ||= {}); o[p.draft.type] = (o[p.draft.type] || 0) + 1; }
+console.log('운영 방향별 유형 지명(지명 당시 운영 방향)', JSON.stringify(byStrat));
 
 // 포지션 수급
 const posCount = {};
