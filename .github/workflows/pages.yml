@@ -1,9 +1,9 @@
 name: Deploy to GitHub Pages
 # main에 반영될 때마다 테스트 → 빌드 → GitHub Pages 배포.
 # 저장소 Settings > Pages > Build and deployment > Source 를 "GitHub Actions"로 한 번 설정해야 동작합니다.
+# 비공개 저장소(무료 계정)는 Pages를 쓸 수 없어 Cloudflare Pages로 배포하므로, 자동 실행은 끄고 수동 실행만 남깁니다.
+# 저장소를 공개로 바꾸거나 Pages를 쓸 수 있게 되면 아래에 push: branches: [main] 을 다시 넣으세요.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
