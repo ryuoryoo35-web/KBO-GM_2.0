@@ -85,7 +85,7 @@ export function estimate(state, team, p, level = null) {
   // v0.5: 스카우트 시설·스카우트 팀장이 오차를 줄인다
   const fac = team ? scoutMult(team, state) : 1;
   const f = k => (team ? skillFactor(scoutSkill(team, domainOf(p, k))) * fac : 1);
-  const z = k => hashNormal(p.scoutSeed ?? p.id, teamKey, k);
+  const z = k => hashNormal(stableKey(p), teamKey, k); // v0.9: id(생성 시각 포함) 대신 결정적 키
   const unit = k => (k === 'velocity' ? 0.35 : 1);
   const cur = {}, pot = {};
   for (const k of keyList(p)) {
