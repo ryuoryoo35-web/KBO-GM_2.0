@@ -1,0 +1,115 @@
+# KBO GM 2.0 시스템 설계
+
+## 1. 원칙
+
+1. **로직과 UI 분리** — `core/`·`engines/`·`management/`·`storage/`는 DOM을 쓰지 않는 순수 모듈이고 Node(Vitest)에서 그대로 실행됩니다. `ui/`는 상태를 읽어 그리고, 명령은 `ui/store.js`를 통해서만 보냅니다.
+2. **상태는 순수 데이터** — 게임 상태 전체가 JSON 직렬화 가능한 하나의 객체입니다(함수·순환 참조 없음, 선수는 id로 참조). 저장·백업·마이그레이션·파일 내보내기가 단순해집니다.
+3. **재현 가능한 난수** — 시드 RNG(mulberry32) 상태를 `state.rngState`에 저장합니다. 같은 세이브에서 같은 진행 → 같은 결과.
+4. **기록은 한 곳에서만 만들어진다** — 모든 기록은 경기 엔진의 플레이 결과(박스스코어)에서 생기고, 시즌 기록은 `applyBoxToStats` 한 함수로만 누적됩니다. 테스트가 박스스코어 재집계 = 시즌 기록을 검증합니다.
+
+## 2. 디렉터리
+
+```
+index.html, vite.config.js, package.json
+src/
+  main.js                 부팅(자동 저장 불러오기)
+  styles.css              다크 테마·반응형
+  core/
+    rng.js                시드 난수
+    calendar.js           날짜·개막일·휴식일
+    game-state.js         새 게임 생성, 상태 스키마, SAVE_VERSION
+    season.js             일정·하루 진행·순위·포스트시즌·시상·다음 시즌
+    stats.js              타율·출루율·장타율·OPS·ERA·WHIP·이닝 표기
+    league-report.js      리그 평균 집계(밸런스 점검)
+  engines/
+    match.js              투구 단위 경기 엔진 + 보정 상수(CAL)
+    player.js             선수 생성·능력치·OVR·수비력
+    ai.js                 감독 AI: 1군 구성·라인업·로테이션·불펜 보직
+    injury.js             부상 판정·회복 (기초)
+    development.js        성장·노화·은퇴 (기초)
+  management/             (5단계) roster/finance/freeAgency/trade/draft
+  data/                   teams, stadiums, names
+  storage/
+    save.js               IndexedDB 슬롯·백업·체크섬·내보내기
+    migration.js          버전별 변환·무결성 검사
+  ui/                     app(라우터), store, dashboard, roster, match, league, history, saves, start, dom
+tests/                    match, season, player, stats, save
+scripts/calibrate.js      여러 시즌 돌려 리그 분포 출력
+docs/                     설계·기존 게임 분석
+```
+
+지시서의 `ui/finance.js`, `management/*.js`, `tests/finance.test.js`는 해당 기능을 구현하는 5단계에서 만듭니다(작동하지 않는 빈 파일·메뉴를 만들지 않기 위해).
+
+## 3. 상태 스키마 (v2)
+
+```js
+state = {
+  version: 2, seed, rngState, year, userTeamId,
+  phase: 'regular' | 'postseason' | 'offseason', dayIndex, dayNo(누적 날짜: 연투·휴식·재발 기간 계산),
+  teams: [{ id, name, short, stadium, colors, wealth, strategy, legacy,
+            roster: [playerId], depth: { rotation, rotationIdx, closer, setup, bullpen }, coaches: { hitting, pitching, fielding, development },
+            tactics: { style, steal, bunt, hook }, record: { w, l, t, rs, ra, streak, last10 } }],
+  players: { [id]: { v: 2, id, name, age, bats, throws, pos, isPitcher, foreign, potential, personality,
+             heightCm, weightKg, growth: { rate, peakAge, focus }, durability, recovery,
+             injuryProne, condition, fatigue, morale, injury: { part, name, severity, days, total, phase }, injuryHistory, reinjury,
+             usage: [{ d, n, gs }], lastDev, squad, salary, serviceYears, teamId,
+             bat: { contact, power, eye, avoidK, gap, speed, steal, baserun, vsL, vsR, style, direction },
+             field: { range, glove, arm, dpTurn, framing, positions: { POS: 적성 }, subPositions },
+             pitch: { velocity, stuff, movement, control, stamina, gbTend, clutch, vsL, vsR, pickoff, hold, aptSP, aptRP, aptCL,
+                      pitches: [{ type, name, velo, power, control, usage }] },
+             career: [{ year, teamId, bat, pit }], awards, retired } },
+  schedule: [{ day, date, games: [{ id, home, away, played }] }],
+  results: { gameId: 요약 }, boxes: { gameId: 박스스코어 }, seasonStats: { playerId: { teamId, bat, pit, posG } },
+  postseason, news, history: { seasons: [...], retired: [...] }, settings
+}
+```
+
+## 4. 경기 엔진 (`engines/match.js`, 규칙 함수는 `engines/rules.js`)
+
+**투구 단위**로 진행합니다 (2차 개발에서 재작성).
+
+1. 투구마다 먼저 견제(투수 견제 능력 vs 주자 주루), 도루(주자 도루·주력 vs 포수 어깨·투수 주자 묶기), 폭투(투수 제구·변화구)·포일(포수 포구) 판정.
+2. 구종 선택: 투수별 구종 구사율 + 볼카운트 보정. 구종마다 구속·위력·제구가 따로 있고, 투구수 피로·컨디션·위기관리에 따라 점진적으로 하락합니다.
+3. 스트라이크존 투구 확률(제구·카운트) → 스윙(선구안·카운트) → 컨택(컨택·삼진억제 vs 구위·구속 차이·무브먼트) → 파울/인플레이. 볼카운트 규칙은 `rules.nextCount`.
+4. 인플레이 타구: 타구 속도(파워·컨택 vs 구위·무브먼트), 발사각(파워·땅볼 성향·싱커 계열), 방향(타자 손·타격 방향 성향) → 유형(땅볼·라인드라이브·뜬공·팝플라이) → 비거리(공기 저항 근사, 구장·날씨 보정) vs 방향별 펜스 거리 → 담당 야수 수비력 → 결과.
+5. 주자: 포스 진루(`rules.forceAdvance`), 추가 진루 시도와 주루사(주력·주루 vs 외야 송구), 병살(유격수·2루수 병살 처리), 야수선택, 희생플라이, 포구/송구 실책, 끝내기.
+6. 투수 운용: 투구수·실점·이닝·세이브 상황·위기(득점권+접전)·이 경기 상대 전적·좌우 매치업·경기 중요도로 교체. 불펜은 연투(3연투 금지)·전날 투구수(30구 초과 다음날 휴식)·3일 누적(60구)·피로를 지킨 투수만 대기. 선발은 5일 휴식.
+7. 좌우 상대: 타자 vsL/vsR, 투수 vsL/vsR 개별 능력. 같은 경기 세 번째 대결부터 타자 보정.
+8. 기록: 타자(루킹 삼진, 견제사, 주루사, 포일 포함)·투수(블론세이브, 폭투, 견제 아웃 포함)·팀(잔루·안타·실책). 자책점은 실책 재구성 이닝 방식, 포일 득점은 비자책. `trace` 옵션으로 타석별 투구 순서·타구 정보(`box.pas`)를 남기고, 테스트는 이 기록으로 규칙 불변식을 검사합니다.
+
+보정 상수는 `CAL` 객체 하나에 모여 있고, `npm run balance`로 10시즌 장기 결과와 능력치 영향을 확인합니다(`docs/BALANCE_REPORT.md`).
+
+## 4-1. 선수 시스템 (2차)
+
+- 부상(`engines/injury.js`): 근육·햄스트링·어깨·팔꿈치·손목·허리·발목·무릎 8부위 × 경미/보통/심각. 위험 요인은 나이·피로·최근 7일 출전·투구수·최근 1년 부상 이력·복귀 직후 재발 기간·부상 성향·내구성·회복력. 치료 → 재활(남은 기간 30%) → 복귀, 회복 속도는 회복력·나이에 따라 다릅니다.
+- 성장(`engines/development.js`): 현재 능력·잠재력·나이(선수별 전성기 나이)·출전 비중·훈련 방향·코치 능력·부상 결장·사기·1군 경력을 반영. 한 시즌 능력치 변화 상한 7, 상위권(72 이상) 성장 체감, 15% 정체·5% 급성장. 노화는 구속·체력·수비·주력부터.
+## 5. 시즌
+
+- 일정: 라운드로빈 6사이클(3연전 4번 + 2연전 2번) → 팀당 144경기, 팀 간 16경기(홈 8·원정 8). 월요일 휴식, 7월 올스타 휴식.
+- 순위: 승률 = 승/(승+패), 무승부 제외. 동률은 득실차.
+- 포스트시즌: 와일드카드(4위 1승 어드밴티지, 최대 2경기) → 준PO(5전3선승) → PO(5전3선승) → KS(7전4선승).
+- 시상: MVP, 신인왕, 골든글러브(시즌 최다 출전 포지션 기준), 개인 타이틀 13종. 가치 평가는 wOBA 기반 득점 기여 + 포지션 보정 / 리그 평균자책 대비 실점 억제의 간이 지표입니다.
+- 다음 시즌: 성장·노화(나이·잠재력·출장 기회), 은퇴(34세부터 확률, 42세 필수), 신인 자동 보충, 기록은 `career`로 보존.
+
+## 6. 저장
+
+- IndexedDB `kbo-gm-2`: `slots`(auto, 1, 2, 3) / `backups`(슬롯별 최근 3개).
+- 저장: 무결성 검사 → 같은 트랜잭션에서 이전 데이터 백업 + 새 데이터 기록(중간 실패 시 원자적 롤백).
+- 불러오기: FNV-1a 체크섬 확인 → 마이그레이션 → 무결성 검사. 실패하면 최근 정상 백업으로 자동 복구.
+- 자동 저장: 진행 명령마다(디바운스), 새로고침·브라우저 종료 후에도 마지막 자동 저장에서 이어감.
+- 파일 내보내기/가져오기: 체크섬 포함 JSON, 변조 감지.
+
+## 7. 단계별 로드맵
+
+| 단계 | 내용 | 상태 |
+|---|---|---|
+| 1 | 기존 프로젝트 분석 | 완료 (`docs/LEGACY_ANALYSIS.md`) |
+| 2 | 기반 구축: Vite, 데이터 구조, 저장, 기본 UI | 완료 (v0.1) |
+| 3 | 핵심 야구 엔진 | **2차 구현** — 구종별 투구 선택, 타구 속도·발사각·비거리, 견제·주루사·폭투·포일, 연투 관리, 블론세이브·잔루. 남은 것: 대타·대주자·대수비, 히트앤런, 수비 시프트, 보크, 태그업 세부, 우천 취소·더블헤더 |
+| 4 | 선수 시스템 | **2차 구현** — 확장 능력치, 8부위 부상·재활·재발, 코치·훈련·출전 반영 성장. 남은 것: 훈련 방향·코치 변경 UI, 성격 효과, 사기 변동, 2군 경기 기록 |
+| 5 | 구단 운영 | 미구현 — 수동 1·2군 등록/말소, FA, 트레이드, 드래프트, 외국인, 연봉·샐러리캡, 예산·관중·팬, 구단주 |
+| 6 | 감독·전술 | 일부 — 팀 전술 값(도루·번트·교체 성향)은 엔진에 연결됨. 남은 것: 감독·코치 데이터와 UI, 수동 라인업·로테이션, 경기 중 직접 지휘 |
+| 7 | AI 구단 | 일부 — 라인업·로테이션·불펜·부상 대응 AI. 남은 것: 영입·방출·트레이드·전략 차별화 |
+| 8 | 시즌·역사 | 일부 — 포스트시즌·시상·역대 우승·통산 순위·은퇴 기록. 남은 것: 명예의 전당, 단일 시즌 기록, 팀 역대 기록 |
+| 9 | 테스트·밸런싱 | 진행 중 — 규칙 불변식 테스트, 10시즌 장기 검증(`docs/BALANCE_REPORT.md`). 남은 것: 후반 시즌 공격력 상승 추세, 블론세이브 빈도 보정 |
+| 10 | 배포 | 미진행 — GitHub Pages 워크플로 (저장소가 비공개라 Pages 사용 조건 확인 필요) |

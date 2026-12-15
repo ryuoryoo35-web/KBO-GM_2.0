@@ -1,0 +1,113 @@
+// 선수 성장·노화
+// 반영 요소: 현재 능력·잠재력·나이(선수별 전성기 나이)·출장 기회·훈련 방향·코치 능력·부상·컨디션·경기 경험·개인 성장 속도
+// 안정장치: 능력치별 시즌 변화 ±7 제한, 잠재력을 크게 넘는 성장 억제, 모든 유망주가 성장하지는 않음(정체 확률)
+import { clamp } from '../core/rng.js';
+import { calcOvr, battingStyleOf, setUsage } from './player.js';
+
+export const BAT_KEYS = ['contact', 'power', 'eye', 'avoidK', 'gap'];
+export const RUN_KEYS = ['speed', 'steal', 'baserun'];
+export const FIELD_KEYS = ['range', 'glove', 'arm', 'dpTurn'];
+export const PIT_KEYS = ['stuff', 'movement', 'control', 'clutch'];
+export const TRAINING = { balanced: '균형', batting: '타격', power: '파워', discipline: '선구·삼진 억제', running: '주루', defense: '수비', stuff: '구위', command: '제구', stamina: '체력' };
+const TRAIN_TARGETS = {
+  batting: ['contact', 'gap'], power: ['power', 'gap'], discipline: ['eye', 'avoidK'], running: ['speed', 'steal', 'baserun'], defense: ['range', 'glove', 'arm', 'dpTurn'],
+  stuff: ['stuff', 'movement'], command: ['control'], stamina: ['stamina']
+};
+export const MAX_DELTA = 7;
+
+/** 나이에 따른 기본 변화량 (선수별 전성기 나이 기준) */
+export function ageDelta(age, peakAge = 28) {
+  const d = age - peakAge;
+  if (d <= -6) return 3.2;
+  if (d <= -3) return 2.3;
+  if (d <= -1) return 1.2;
+  if (d <= 2) return 0.2;
+  return -Math.min(5, 0.9 + (d - 3) * 0.7);
+}
+
+/**
+ * 시즌 종료 성장 처리
+ * ctx: { playing 0~1, coach: { hitting, pitching, fielding, development } (20~80), training, injuredDays, games }
+ * 반환: { before, after, changes: { key: delta } }
+ */
+export function developPlayer(rng, p, ctx = {}) {
+  const playing = ctx.playing ?? 0.5;
+  const coach = ctx.coach || {};
+  const before = p.ovr;
+  const peak = p.growth?.peakAge ?? 28;
+  const rate = p.growth?.rate ?? 1;
+  const base = ageDelta(p.age, peak);
+  const room = p.potential - p.ovr;
+  const coachDev = ((coach.development ?? 50) - 50) / 30; // -1 ~ +1
+  const exp = p.serviceYears <= 3 ? 0.15 : 0;
+  const injury = (ctx.injuredDays ?? 0) > 60 ? -0.8 : (ctx.injuredDays ?? 0) > 25 ? -0.3 : 0;
+  const cond = ((p.morale ?? 70) - 70) * 0.01;
+  let growth;
+  if (base > 0) {
+    growth = base * rate * clamp(room / 15, 0.1, 1.4) * (0.55 + playing * 0.45 + exp + coachDev * 0.25 + cond);
+    const roll = rng.next();
+    if (roll < 0.15) growth *= 0.2;        // 정체
+    else if (roll > 0.95) growth *= 1.7;   // 급성장
+  } else {
+    growth = base * (1 - coachDev * 0.15) * (1.15 - rate * 0.15);
+  }
+  growth += injury;
+  const focus = new Set([...(p.growth?.focus || []), ...(TRAIN_TARGETS[ctx.training] || [])]);
+  const changes = {};
+  const coachFor = k => (BAT_KEYS.includes(k) ? coach.hitting : FIELD_KEYS.includes(k) ? coach.fielding : PIT_KEYS.includes(k) || k === 'stamina' ? coach.pitching : 50) ?? 50;
+  const apply = (obj, k, mult = 1) => {
+    if (obj[k] == null) return;
+    const w = (focus.has(k) ? 1.4 : 1) * (1 + ((coachFor(k) - 50) / 30) * 0.15 * Math.sign(growth));
+    let d = growth * mult * w + rng.normal(0, 1.3);
+    d = clamp(d, -MAX_DELTA, MAX_DELTA);
+    if (d > 0 && obj[k] >= p.potential + 6) d *= 0.2; // 잠재력을 크게 넘는 성장 억제
+    if (d > 0 && obj[k] > 72) d *= clamp((95 - obj[k]) / 23, 0.1, 1); // 최상위 능력치는 오를수록 더 어렵게
+    const nv = Math.round(clamp(obj[k] + d, 1, 100));
+    if (nv !== obj[k]) changes[k] = nv - obj[k];
+    obj[k] = nv;
+  };
+  if (p.isPitcher) {
+    for (const k of PIT_KEYS) apply(p.pitch, k, k === 'clutch' ? 0.4 : 1);
+    for (const k of ['vsL', 'vsR']) p.pitch[k] = Math.round(clamp(p.pitch[k] + rng.normal(0, 1) - (p.pitch[k] - 51.5) * 0.1, 1, 100));
+    { // 체력: 20대 중반까지 조금 늘고 30대부터 감소
+      const ds = clamp((p.age <= 26 ? 0.8 : p.age >= 31 ? -1 - (p.age - 31) * 0.3 : 0) + (focus.has('stamina') ? 1 : 0) + rng.normal(0, 1), -MAX_DELTA, MAX_DELTA);
+      const nv = Math.round(clamp(p.pitch.stamina + ds, 1, 100)); if (nv !== p.pitch.stamina) changes.stamina = nv - p.pitch.stamina; p.pitch.stamina = nv;
+    }
+    // 구종별 위력·제구는 투수 전체 구위·제구 변화를 따라가되 구종마다 약간씩 다르게
+    for (const x of p.pitch.pitches) {
+      x.power = Math.round(clamp(x.power + (changes.stuff || 0) * 0.8 + rng.normal(0, 1), 1, 100));
+      x.control = Math.round(clamp(x.control + (changes.control || 0) * 0.8 + rng.normal(0, 1), 1, 100));
+    }
+    const dv = clamp(p.age <= 24 ? rng.normal(0.4, 0.9) : p.age >= 31 ? rng.normal(-0.9, 0.7) : rng.normal(0, 0.5), -3, 3);
+    p.pitch.velocity = Math.round(clamp(p.pitch.velocity + dv, 120, 165));
+    for (const x of p.pitch.pitches) x.velo = Math.round(x.velo + dv);
+    // 신인급 투수는 가끔 새 구종 습득
+    if (p.age <= 27 && p.pitch.pitches.length < 5 && rng.chance(0.08)) {
+      const have = new Set(p.pitch.pitches.map(x => x.type));
+      const cand = ['SL', 'CB', 'CH', 'FO'].filter(t => !have.has(t));
+      if (cand.length) { const t = rng.pick(cand); p.pitch.pitches.push({ type: t, name: { SL: '슬라이더', CB: '커브', CH: '체인지업', FO: '포크볼' }[t], velo: p.pitch.velocity - 13, power: 40, control: 40, usage: 0 }); setUsage(null, p.pitch.pitches); changes.newPitch = t; }
+    }
+  } else {
+    for (const k of BAT_KEYS) apply(p.bat, k);
+    const runDelta = p.age <= 26 ? 0.3 : -1 - Math.max(0, p.age - 30) * 0.35;
+    for (const k of RUN_KEYS) { const d = clamp(runDelta + rng.normal(0, 1), -MAX_DELTA, MAX_DELTA); const nv = Math.round(clamp(p.bat[k] + d, 1, 100)); if (nv !== p.bat[k]) changes[k] = nv - p.bat[k]; p.bat[k] = nv; }
+    for (const k of FIELD_KEYS) apply(p.field, k, growth > 0 ? 1 : 0.7);
+    // 좌우 상대 능력은 타고난 성향에 가까워 크게 변하지 않음 (작은 변동 + 평균 회귀) — 장기 시뮬레이션에서 누적 상승을 막기 위함
+    for (const k of ['vsL', 'vsR']) p.bat[k] = Math.round(clamp(p.bat[k] + rng.normal(0, 1) - (p.bat[k] - 51.5) * 0.1, 1, 100));
+    p.bat.style = battingStyleOf(p.bat);
+  }
+  p.age += 1;
+  p.ovr = calcOvr(p);
+  // 잠재력: 전성기 이후엔 현재 능력 쪽으로 수렴
+  if (p.age > peak) p.potential = Math.max(p.ovr, Math.round(p.potential - 1.5));
+  else p.potential = Math.max(p.potential, p.ovr);
+  return { before, after: p.ovr, delta: p.ovr - before, changes };
+}
+
+/** 은퇴 판정 */
+export function shouldRetire(rng, p) {
+  if (p.age >= 42) return true;
+  if (p.age < 34) return false;
+  const pr = (p.age - 33) * 0.09 + Math.max(0, 55 - p.ovr) * 0.025 + ((p.injury && p.injury.days > 150) ? 0.2 : 0);
+  return rng.chance(clamp(pr, 0, 0.95));
+}

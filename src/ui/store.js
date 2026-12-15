@@ -1,0 +1,83 @@
+// UI ↔ 게임 로직 연결: 현재 게임 상태, 진행 명령, 자동 저장
+import { createNewGame } from '../core/game-state.js';
+import { simDay, simPostseasonGame, startNextSeason } from '../core/season.js';
+import { saveGame, loadGame } from '../storage/save.js';
+
+export const store = {
+  state: null,
+  busy: false,
+  listeners: new Set(),
+  lastSaved: null,
+  saveError: null
+};
+
+export function onChange(fn) { store.listeners.add(fn); return () => store.listeners.delete(fn); }
+export function emit() { for (const fn of store.listeners) fn(store.state); }
+
+export function newGame(userTeamId) {
+  store.state = createNewGame({ userTeamId });
+  autosave(true);
+  emit();
+}
+
+export async function loadSlot(slot) {
+  const res = await loadGame(slot);
+  if (!res.state) throw new Error('빈 슬롯입니다.');
+  store.state = res.state;
+  emit();
+  return res;
+}
+
+export function setState(s) { store.state = s; autosave(true); emit(); }
+
+let saveTimer = null;
+export function autosave(immediate = false) {
+  const s = store.state;
+  if (!s || s.settings?.autosave === false) return;
+  clearTimeout(saveTimer);
+  const run = async () => {
+    try { await saveGame('auto', store.state); store.lastSaved = new Date(); store.saveError = null; }
+    catch (e) { store.saveError = e.message; console.error(e); }
+  };
+  if (immediate) return run();
+  saveTimer = setTimeout(run, 400);
+}
+
+const tick = () => new Promise(r => setTimeout(r, 0));
+
+/**
+ * 진행: 정규시즌 n일 / 포스트시즌 n경기
+ * stopOnUserGame: 내 경기가 있는 날 직후 멈춤
+ */
+export async function advance(n = 1, { onProgress } = {}) {
+  const s = store.state;
+  if (!s || store.busy) return [];
+  store.busy = true;
+  const out = [];
+  try {
+    for (let i = 0; i < n; i++) {
+      if (s.phase === 'regular') { const r = simDay(s); if (r) out.push(r); }
+      else if (s.phase === 'postseason') { const r = simPostseasonGame(s); if (r) out.push(r); }
+      else break;
+      if (i % 7 === 6) { onProgress && onProgress(i + 1, n); await tick(); }
+    }
+  } finally {
+    store.busy = false;
+  }
+  autosave();
+  emit();
+  return out;
+}
+
+export async function advanceToEnd(opts) {
+  const s = store.state;
+  if (s.phase === 'regular') return advance(s.schedule.length - s.dayIndex, opts);
+  if (s.phase === 'postseason') return advance(30, opts);
+  return [];
+}
+
+export function nextSeason() {
+  startNextSeason(store.state);
+  autosave(true);
+  emit();
+}

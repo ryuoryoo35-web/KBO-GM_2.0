@@ -1,0 +1,95 @@
+// 게임 상태 생성. 상태는 순수 데이터(JSON 직렬화 가능)로만 구성 → IndexedDB 저장·백업·마이그레이션이 쉬움
+import { createRng } from './rng.js';
+import { TEAM_PRESETS } from '../data/teams.js';
+import { generatePlayer } from '../engines/player.js';
+import { autoAssignSquads } from '../engines/ai.js';
+import { buildSchedule } from './season.js';
+
+export const SAVE_VERSION = 2;
+
+export function makeCoaches(rng) {
+  const r = () => Math.round(Math.max(20, Math.min(80, rng.normal(50, 9))));
+  return { hitting: r(), pitching: r(), fielding: r(), development: r() };
+}
+export const START_YEAR = 2027;
+
+// 구단당 50명: 투수 24 (선발 9, 구원 15), 야수 26
+const ROSTER_TEMPLATE = [
+  ...Array(9).fill('SP'), ...Array(15).fill('RP'),
+  'C', 'C', 'C', 'C', '1B', '1B', '1B', '2B', '2B', '2B', '3B', '3B', '3B', 'SS', 'SS', 'SS',
+  'LF', 'LF', 'LF', 'CF', 'CF', 'CF', 'RF', 'RF', 'RF', 'DH'
+];
+
+export function createTeam(preset, rng) {
+  return {
+    ...preset,
+    roster: [],
+    depth: null,
+    tactics: { style: 'balanced', steal: 50, bunt: 50, hook: 50 },
+    // 코치 능력(20~80): 선수 성장에 반영. 6단계에서 개별 코치 인물·영입 시스템으로 확장
+    coaches: makeCoaches(rng),
+    record: { w: 0, l: 0, t: 0, rs: 0, ra: 0, streak: 0, last10: [] },
+    strength: Math.round(rng.normal(0, 1.0) * 10) / 10
+  };
+}
+
+/** 구단 로스터 생성 */
+export function populateRoster(team, state, rng, used) {
+  ROSTER_TEMPLATE.forEach((pos, i) => {
+    // 앞쪽(주전급)일수록 능력 보정 ↑
+    const tier = i < 24 ? (pos === 'SP' ? (i < 5 ? 3 : -3) : (i < 14 ? 2 : -4)) : 0;
+    const q = team.strength + tier + (i >= 24 ? (((i - 24) % 3 === 0) ? 2.5 : -2.5) : 0);
+    const p = generatePlayer(rng, { pos, quality: q, used });
+    p.teamId = team.id;
+    state.players[p.id] = p;
+    team.roster.push(p.id);
+  });
+  // 외국인 선수 3명 (투수 2 + 타자 1): 상위권 능력
+  for (const pos of ['SP', 'SP', rng.pick(['1B', 'LF', 'RF', '3B'])]) {
+    const p = generatePlayer(rng, { pos, quality: team.strength + 6, foreign: true, used, age: rng.int(26, 33) });
+    p.teamId = team.id;
+    p.salary = rng.int(80, 150) * 1000;
+    state.players[p.id] = p;
+    team.roster.push(p.id);
+  }
+}
+
+export function createNewGame({ seed = Date.now() % 2147483647, userTeamId, year = START_YEAR } = {}) {
+  const rng = createRng(seed);
+  const state = {
+    version: SAVE_VERSION,
+    createdAt: new Date().toISOString(),
+    seed,
+    rngState: 0,
+    year,
+    userTeamId: userTeamId || TEAM_PRESETS[0].id,
+    phase: 'regular', // regular → postseason → offseason
+    dayIndex: 0,
+    dayNo: 0, // 누적 날짜(정규시즌·포스트시즌·비시즌 포함) — 등판 간격·부상 재발 기간 계산용
+    teams: [],
+    players: {},
+    schedule: [],
+    results: {},   // gameId → 요약
+    boxes: {},     // gameId → 박스스코어 (중계 로그는 내 팀 경기만)
+    seasonStats: {}, // playerId → { bat, pit, teamId }
+    postseason: null,
+    news: [],
+    history: { seasons: [], retired: [] },
+    settings: { autosave: true }
+  };
+  const used = new Set();
+  for (const preset of TEAM_PRESETS) {
+    const t = createTeam(preset, rng);
+    populateRoster(t, state, rng, used);
+    state.teams.push(t);
+  }
+  for (const p of Object.values(state.players)) if (p.serviceYears === 0) p.rookieYear = year;
+  for (const t of state.teams) autoAssignSquads(t, state.players);
+  state.schedule = buildSchedule(state.teams.map(t => t.id), year, rng);
+  state.rngState = rng.state;
+  state.news.unshift({ date: state.schedule[0].date, text: `${year} 시즌 개막을 앞두고 있습니다.` });
+  return state;
+}
+
+export const getTeam = (state, id) => state.teams.find(t => t.id === id);
+export const userTeam = state => getTeam(state, state.userTeamId);
