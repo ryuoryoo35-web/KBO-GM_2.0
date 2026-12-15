@@ -56,6 +56,9 @@ export function serialize(state) {
   return { json, sum: checksum(json) };
 }
 
+/** 변환 전 원본 백업 키 표시 */
+export const ORIGINAL_TAG = 'original-v';
+
 /** 슬롯에 저장 */
 export async function saveGame(slot, state) {
   if (!SLOTS.includes(slot)) throw new Error(`알 수 없는 슬롯: ${slot}`);
@@ -67,9 +70,11 @@ export async function saveGame(slot, state) {
   const slots = tx.objectStore('slots'), backups = tx.objectStore('backups');
   const prev = await reqP(slots.get(slot));
   if (prev) {
+    // v0.9: 이전 버전 세이브를 처음 덮어쓸 때는 원본을 '변환 전 원본' 백업으로 따로 남기고 자동 정리 대상에서 뺀다
+    // (마이그레이션 결과에 문제가 있어도 원본으로 되돌릴 수 있게).
+    if ((prev.version ?? 0) < SAVE_VERSION) backups.put({ ...prev, key: `${slot}:${ORIGINAL_TAG}${prev.version ?? 0}`, slot, original: true });
     backups.put({ ...prev, key: `${slot}:${prev.savedAt}`, slot });
-    const keys = await reqP(backups.index('slot').getAllKeys(slot));
-    keys.sort();
+    const keys = (await reqP(backups.index('slot').getAllKeys(slot))).filter(k => !String(k).includes(ORIGINAL_TAG));
     // 새로 넣은 백업 포함 BACKUPS_PER_SLOT 개만 유지
     const all = Array.from(new Set([...keys, `${slot}:${prev.savedAt}`])).sort();
     for (const k of all.slice(0, Math.max(0, all.length - BACKUPS_PER_SLOT))) backups.delete(k);
