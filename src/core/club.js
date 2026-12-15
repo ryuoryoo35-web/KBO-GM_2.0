@@ -2,6 +2,7 @@
 // - 계산식은 engines/finance.js(순수 함수), 이 파일은 상태 변경과 일정 연결을 맡는다.
 // - 난수를 쓰지 않는다(스폰서 제안·코치 후보는 구단·연도·순번 해시로 결정) → 경기·프런트 난수 스트림과 무관, 같은 진행이면 같은 결과.
 // - 모든 구단(AI 포함)이 같은 규칙: 현금·신용 한도·구단주 승인 범위 안에서만 쓴다.
+import { humanGM } from './control.js';
 import { clamp } from './rng.js';
 import { FINANCE_RULES, FACILITY_TYPES, FACILITY_KEYS, FACILITY_MAX, OWNER_TYPES, BUDGET_KEYS, BUDGET_KO, SPONSOR_NAMES, INCOME_CATS, EXPENSE_CATS } from '../data/finance-rules.js';
 import { FAMILY_NAMES, GIVEN_NAMES } from '../data/names.js';
@@ -457,7 +458,7 @@ export function renewStaff(state, teamId, role, years = 2) {
 /** 계약 만료 코치 처리(새 회계 연도): AI는 예산 안에서 재계약·교체, 사용자는 자동 1년 재계약(교체는 사용자가 직접) */
 function staffYearEnd(state, t, year) {
   const c = t.club;
-  const ai = t.id !== state.userTeamId;
+  const ai = !humanGM(state, t.id);
   if (state.people) {
     // v0.6: 계약 만료 → 사용자는 1년 자동 재계약(교체는 직접), AI는 재계약 또는 시장에서 더 나은 지도자
     for (const s of c.staff.slice()) {
@@ -811,7 +812,7 @@ export function openClubYear(state) {
     const c = t.club;
     if (c.openedYear >= year) continue;
     c.openedYear = year;
-    const ai = t.id !== state.userTeamId;
+    const ai = !humanGM(state, t.id);
     completeFacilityProjects(state, t);
     // 구단주 목표
     c.owner.goals = makeOwnerGoals(state, t, year);
@@ -897,7 +898,7 @@ export function clubSeasonStart(state) {
     if (c.openedYear < state.year) { const y0 = state.year; state.year -= 1; openClubYear(state); state.year = y0; }
     // 사용자 구단의 처리하지 않은 스폰서 제안: 자동 운영 설정이면 조건이 좋은 순서로 체결, 아니면 만료
     if (c.sponsorOffers.length) {
-      if (t.id !== state.userTeamId || state.settings?.autoSponsor !== false) autoSponsors(state, t);
+      if (!humanGM(state, t.id) || state.settings?.autoSponsor !== false) autoSponsors(state, t);
       else { for (const o of c.sponsorOffers) c.sponsorHistory.push({ year: state.year, event: '제안 만료', name: o.name, annual: o.annual, years: o.years }); c.sponsorOffers = []; }
     }
     c.budgets[state.year] ||= defaultBudget(state, t, state.year);

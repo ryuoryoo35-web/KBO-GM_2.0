@@ -1,6 +1,7 @@
 // 외국인 선수 시장 · 스카우팅 · 보유 한도
 // 외국인 시장은 국내 FA 시장과 분리된 후보 풀(state.market.foreignPool)로 운영된다.
 // 스카우팅 단계가 낮을수록 보이는 능력치에 오차가 크다(구단별로 다른 오차, 결정적 해시로 재현 가능).
+import { humanGM } from '../core/control.js';
 import { clamp } from '../core/rng.js';
 import { generateAgedPlayer } from '../core/game-state.js';
 import { calcOvr } from './player.js';
@@ -68,7 +69,7 @@ function hashNoise(str) {
 /** 스카우팅 단계: 사용자 구단은 직접 올린 단계, AI 구단은 재정 규모에 따른 기본 단계. KBO 경력 선수는 모두에게 공개(3) */
 export function scoutLevel(state, p, teamId) {
   if (p.kboExperience) return 3;
-  if (teamId === state.userTeamId) return state.market?.scouting?.[p.id] || 0;
+  if (humanGM(state, teamId)) return state.market?.scouting?.[p.id] || 0;
   const t = state.teams.find(x => x.id === teamId);
   return t?.wealth === 'HIGH' ? 2 : 1;
 }

@@ -3,6 +3,7 @@
 // - 인물은 state.people[id] 에 영구 보관(은퇴해도 삭제하지 않음). 구단 계약은 v0.5 의 team.club.staff 항목(id = 인물 ID).
 // - 난수를 쓰지 않는다(이름·능력·판단은 인물·연도 해시) → 경기·프런트 난수 흐름과 무관하고 같은 진행이면 같은 결과.
 // - AI·사용자 구단 모두 같은 규칙(코칭스태프 예산·현금 안에서만 계약).
+import { humanGM } from './control.js';
 import { clamp } from './rng.js';
 import { ROLE_DEFS, ROLE_KEYS, MANAGER_KEYS, COACH_KEYS, PERSONALITIES, PERSONALITY_KEYS, NATIONS } from '../data/manager-data.js';
 import { h01, hnorm, personalityTactics, normalizeTactics } from '../engines/tactics.js';
@@ -261,7 +262,7 @@ export function firePerson(state, teamId, role) {
   c.staff = c.staff.filter(s => s !== cur);
   detach(state, state.people[cur.id], '해임', year);
   if (role === 'manager') appointInterim(state, t, year);
-  if (t.id !== state.userTeamId) aiFillVacancies(state, t);
+  if (!humanGM(state, t.id)) aiFillVacancies(state, t);
   syncAfterStaffChange(state, t);
   return severance;
 }
@@ -301,7 +302,7 @@ export function staffSeasonStart(state) {
 function onManagerChange(state, t, p, interim) {
   t.mgrSeat = { pressure: interim ? 20 : 0, warned: false, demand: false, since: fiscalYear(state), interim: !!interim };
   // AI 구단: 새 감독 성향으로 전술 재설정(투수 교체 성향 포함). 사용자 구단은 사용자가 정한 전술 유지
-  if (t.id !== state.userTeamId) {
+  if (!humanGM(state, t.id)) {
     const hook = clamp(50 + (PERSONALITIES[p.style]?.tilt?.hook ?? 0) + hnorm(p.id, 'hook') * 12, 15, 85);
     t.tactics = { ...personalityTactics(p.style, { hook: Math.round(hook) }, 0.6) };
   }
@@ -360,7 +361,7 @@ export function staffWeekly(state) {
     const patience = t.club ? ({ win_now: 1.3, star: 1.15, stable: 1, youth: 0.75, long_term: 0.7 }[t.club.owner.type] ?? 1) : 1;
     // 주간 압박: 기대보다 0.1 낮은 성적이 이어지면 약 60에 수렴(구단주 성향 배율), 기대 이상이면 줄어든다
     seat.pressure = Math.round(clamp(seat.pressure * 0.9 + Math.max(0, -gap) * 60 * patience * Math.min(1, g / 60) - Math.max(0, gap) * 15, 0, 100));
-    const ai = t.id !== state.userTeamId;
+    const ai = !humanGM(state, t.id);
     const mgr = managerOf(state, t);
     const entry = t.club?.staff.find(s => s.role === 'manager');
     if (ai && mgr && !entry?.interim && g >= 60 && gap <= -0.1 && seat.pressure >= 70 && seat.firedYear !== year && (fiscalYear(state) - (seat.since ?? 0)) >= 1) {
@@ -508,7 +509,7 @@ export function staffOffseason(state) {
     if (!t.club) continue;
     const seat = t.mgrSeat ||= { pressure: 0 };
     const entry = t.club.staff.find(s => s.role === 'manager');
-    const ai = t.id !== state.userTeamId;
+    const ai = !humanGM(state, t.id);
     if (!ai) {
       for (const role of ROLE_KEYS) if (!t.club.staff.some(s => s.role === role)) newsLine(state, `[코칭스태프] ${ROLE_DEFS[role].label} 자리가 비었습니다(은퇴·계약 종료). 개막 전까지 선임하지 않으면 구단 프런트가 임시로 채웁니다.`, t.id);
       if (seat.pressure >= 70 && entry && !entry.interim) {

@@ -2,10 +2,11 @@
 // 흐름: 시즌 시작(드래프트 준비·얼리 신청·스카우팅 예산) → 정규시즌(2군 경기·전환 훈련·AI 스카우팅) → 드래프트 일자(지명)
 //       → 신인 계약 협상·육성 선수 계약 → 시즌 종료(2군 기록 저장) → 오프시즌(신인 로스터 등록·아마추어 학년 진행·AI 육성 계획)
 // 난수: 드래프트·계약·육성 판단은 별도 스트림(state.youthRngState) — 1군 경기 난수와 분리.
+import { humanGM } from './control.js';
 import { createRng, clamp } from './rng.js';
 import { ruleValue, DEFAULT_RULES } from '../data/league-rules.js';
 import { initAmateurs, prepareApplications, progressAmateurs, amRng, saveAmRng, eligibility } from '../engines/amateur.js';
-import { initTeamScouting, autoDiscover, resetScoutingYear, aiScoutingWeek, estimate, levelOf } from '../engines/scouting.js';
+import { initTeamScouting, autoDiscover, resetScoutingYear, aiScoutingWeek, estimate, levelOf, perceivedPotential } from '../engines/scouting.js';
 import {
   prepareDraft, isDraftDue, autoDraft, aiNegotiateRookies, aiSignDevPlayers, respondRookieOffer, refuseRookie, rookieFund, draftRules,
   startDraft, runUntilUser, ensurePicks, positionDepth, positionKey, POSITION_FLOOR
@@ -49,7 +50,7 @@ export function initYouthSystem(state) {
   if (!state.draft || state.draft.year !== state.year) prepareDraft(state);
   state.draftHistory ||= {};
   for (const t of state.teams) {
-    if (t.id === state.userTeamId) for (const id of t.roster) defaultTraining(state.players[id]);
+    if (humanGM(state, t.id)) for (const id of t.roster) defaultTraining(state.players[id]);
     else aiDevelopmentPlan(state, t);
   }
   state.settings ||= {};
@@ -68,8 +69,8 @@ export function afterDraft(state) {
   const d = state.draft;
   if (!d || d.status !== 'done' || d.aiProcessed) return;
   const rng = youthRng(state);
-  for (let round = 0; round < 3; round++) for (const t of state.teams) if (t.id !== state.userTeamId) aiNegotiateRookies(state, rng, t.id);
-  const order = state.teams.filter(t => t.id !== state.userTeamId).sort(() => rng.next() - 0.5);
+  for (let round = 0; round < 3; round++) for (const t of state.teams) if (!humanGM(state, t.id)) aiNegotiateRookies(state, rng, t.id);
+  const order = state.teams.filter(t => !humanGM(state, t.id)).sort(() => rng.next() - 0.5);
   for (const t of order) aiSignDevPlayers(state, t.id);
   d.aiProcessed = true;
   const mine = Object.values(d.signings).filter(s => s.teamId === state.userTeamId && s.status === 'pending').length;
@@ -121,11 +122,11 @@ export function youthDaily(state) {
   }
   // AI 스카우팅: 6일마다
   if (state.draft?.status === 'upcoming' && state.dayIndex % 6 === 2) {
-    for (const t of state.teams) if (t.id !== state.userTeamId) aiScoutingWeek(state, t, rng, p => { const e = estimate(state, t, p, levelOf(t, p.id) || 1); return e.ovr * 0.4 + e.potential * 0.6; });
+    for (const t of state.teams) if (!humanGM(state, t.id)) aiScoutingWeek(state, t, rng, p => { const e = estimate(state, t, p, levelOf(t, p.id) || 1); return e.ovr * 0.4 + e.potential * 0.6; });
   }
   // 육성 선수 정식 등록(AI): 등록 가능일 이후, 성장한 육성 선수
   const from = ruleValue(devRules(state).devPromoteFrom);
-  if (date.slice(5) >= from && state.dayIndex % 10 === 5) for (const t of state.teams) if (t.id !== state.userTeamId) aiPromoteDev(state, t);
+  if (date.slice(5) >= from && state.dayIndex % 10 === 5) for (const t of state.teams) if (!humanGM(state, t.id)) aiPromoteDev(state, t);
   saveYouthRng(state, rng);
 }
 
@@ -174,7 +175,7 @@ export function releaseDevPlayer(state, teamId, pid) {
 }
 function aiPromoteDev(state, t) {
   const max = ruleValue(rulesOf(state).rosterMax);
-  const cands = (t.devRoster || []).map(id => state.players[id]).filter(p => p && (p.ovr >= 50 || (p.potential >= 66 && p.age <= 22))).sort((a, b) => b.potential - a.potential);
+  const cands = (t.devRoster || []).map(id => state.players[id]).filter(p => p && (p.ovr >= 50 || (perceivedPotential(state, t.id, p) >= 66 && p.age <= 22))).sort((a, b) => perceivedPotential(state, t.id, b) - perceivedPotential(state, t.id, a));
   for (const p of cands) { if (t.roster.length >= max - 1) break; try { promoteDevPlayer(state, t.id, p.id); } catch { break; } }
 }
 
@@ -247,7 +248,7 @@ export function youthOffseason(state) {
       const c = contractOf(state, p);
       if (c && c.status === 'active' && c.endYear > state.year) continue;
       const yrs = state.year - (p.rookieYear || state.year) + 1;
-      const release = t.id !== state.userTeamId && ((p.age >= 25 && p.potential < 58) || yrs >= 5 || (p.potential < 52 && yrs >= 2));
+      const release = !humanGM(state, t.id) && ((p.age >= 25 && perceivedPotential(state, t.id, p) < 58) || yrs >= 5 || (perceivedPotential(state, t.id, p) < 52 && yrs >= 2));
       if (release) {
         if (c) closeContract(state, c, 'expired', '육성 계약 만료');
         t.devRoster = t.devRoster.filter(x => x !== id);
@@ -259,7 +260,7 @@ export function youthOffseason(state) {
     }
   }
   // AI 구단 선수단 정리: 신인이 들어올 자리를 만든다 (실제 KBO처럼 시즌 후 방출·재계약 포기)
-  for (const t of state.teams) if (t.id !== state.userTeamId) aiOffseasonCuts(state, t);
+  for (const t of state.teams) if (!humanGM(state, t.id)) aiOffseasonCuts(state, t);
   // 입단 예정 선수 등록 (아마추어 마지막 1년 성장 반영)
   for (const t of state.teams) {
     for (const id of t.incoming || []) {
@@ -277,7 +278,7 @@ export function youthOffseason(state) {
   progressAmateurs(state);
   for (const t of state.teams) {
     for (const id of [...t.roster, ...(t.devRoster || [])]) conversionExperience(state.players[id]);
-    if (t.id !== state.userTeamId) { reviewStrategy(state, t); aiDevelopmentPlan(state, t); }
+    if (!humanGM(state, t.id)) { reviewStrategy(state, t); aiDevelopmentPlan(state, t); }
     t.squadLocks = {};
     autoAssignSquads(t, state.players);
   }
@@ -294,7 +295,7 @@ export function youthOffseason(state) {
  * (게임 AI 규칙. 실제 구단 운영 사례를 옮긴 것이 아님)
  */
 export function reviewStrategy(state, t) {
-  if (t.id === state.userTeamId || t.strategy === 'frugal' || t.strategy === 'develop') return null;
+  if (humanGM(state, t.id) || t.strategy === 'frugal' || t.strategy === 'develop') return null;
   t.strategySince ??= state.year - 3;
   if (state.year - t.strategySince < 3) return null;
   const seasons = (state.history?.seasons || []).slice(-2);
@@ -334,7 +335,7 @@ export function aiOffseasonCuts(state, t) {
   const aiTarget = ruleValue((state.rules?.development || DEFAULT_RULES.development).aiRosterTarget ?? DEFAULT_RULES.development.aiRosterTarget);
   const target = Math.min(max - 3, aiTarget) - incoming;
   if (t.roster.length <= target) return 0;
-  const protectedP = p => p.foreign || (p.age <= 24 && p.potential >= 62) || (p.rookieYear ?? 0) >= state.year - 1;
+  const protectedP = p => p.foreign || (p.age <= 24 && perceivedPotential(state, t.id, p) >= 62) || (p.rookieYear ?? 0) >= state.year - 1;
   const cands = t.roster.map(id => state.players[id]).filter(p => p && !protectedP(p))
     .map(p => ({ p, v: playerTradeValue(state, p, t.id) })).sort((a, b) => a.v - b.v);
   let n = 0;
@@ -391,6 +392,6 @@ export function enforceRosterMax(state, t) {
 /** 화면용: 유망주 목록 (25세 이하 + 육성 선수) */
 export function prospectsOf(state, team) {
   return [...team.roster, ...(team.devRoster || [])].map(id => state.players[id]).filter(p => p && !p.retired && (p.age <= 25 || p.devPlayer))
-    .sort((a, b) => (b.potential - a.potential) || (a.age - b.age));
+    .sort((a, b) => (perceivedPotential(state, team.id, b) - perceivedPotential(state, team.id, a)) || (a.age - b.age));
 }
 export { eligibility, rookieFund, draftRules };
