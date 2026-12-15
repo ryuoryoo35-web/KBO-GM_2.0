@@ -141,7 +141,7 @@ const VIEWS = { seasons: seasonsView, yearly: yearlyView, teams: teamsView, awar
 export function render(s, view, params = []) {
   ensureHistory(s);
   const sub = VIEWS[params[0]] ? params[0] : 'seasons';
-  const head = `<section class="card"><h2>역대 기록</h2>${tabs(sub)}</section>`;
+  const head = `<nav class="subnav" aria-label="역대 기록 화면">${tabs(sub)}</nav>`;
   const empty = !s.history.seasons.length && !s.history.moves.length;
   if (empty && sub !== 'hof') {
     return `${head}<section class="card"><p class="muted">아직 끝난 시즌이 없습니다. 첫 시즌이 끝나면 우승팀, MVP·신인왕·골든글러브, 개인 타이틀, 최종 순위와 통산 기록이 이곳에 쌓입니다.</p></section>`;

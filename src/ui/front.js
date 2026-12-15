@@ -22,8 +22,8 @@ import { picksOwnedBy, pickLabel, pickValue, draftRules } from '../engines/draft
 import { avg, ops, era, ipString, fmt3, fmt2 } from '../core/stats.js';
 
 const TABS = [
-  ['contracts', '계약 현황'], ['finance', '연봉 총액·재정'], ['fa', 'FA 시장'], ['trade', '트레이드'],
-  ['foreign', '외국인 시장'], ['release', '방출·웨이버'], ['log', '이력·영입 기록']
+  ['fa', 'FA 시장'], ['trade', '트레이드'], ['foreign', '외국인 시장'], ['release', '방출·웨이버'],
+  ['contracts', '계약 관리'], ['offers', '받은 제안'], ['log', '이적 기록'], ['finance', '연봉 총액·재정']
 ];
 const TX_KO = { renew: '재계약', 'fa-declare': 'FA 선언', 'fa-sign': 'FA 계약', 'foreign-sign': '외국인 계약', 'free-sign': '자유계약 영입', trade: '트레이드', waiver: '웨이버 공시', claim: '웨이버 클레임', release: '방출', 'non-tender': '재계약 포기', 'draft-sign': '신인 계약', 'dev-sign': '육성 선수 계약', 'dev-promote': '정식 선수 등록', callup: '1군 등록', option: '1군 말소' };
 const CAT_KO = { salary: '연봉', foreign: '외국인 연봉', bonus: '계약금', release: '방출 잔여 비용', compPaid: 'FA 보상금 지급', compRecv: 'FA 보상금 수령', options: '옵션·인센티브', penalty: '샐러리캡 제재금', scouting: '스카우팅' };
@@ -50,7 +50,7 @@ const keyRatings = p => p.isPitcher ? `구속 ${p.pitch.velocity} · 구위 ${r(
 const typeTag = c => c ? `<span class="tag">${esc(CONTRACT_TYPES[c.type] || c.type)}</span>` : '<span class="muted">없음</span>';
 
 function tabs(active) {
-  return `<div class="tabs">${TABS.map(([k, l]) => `<a href="#/front/${k}" class="${k === active ? 'on' : ''}">${l}</a>`).join('')}</div>`;
+  return `<div class="tabs">${TABS.map(([k, l]) => `<a href="${k === 'offers' ? '#/offers' : `#/front/${k}`}" class="${k === active ? 'on' : ''}">${l}</a>`).join('')}</div>`;
 }
 function phaseNote(s) {
   if (s.phase === 'offseason' && s.offseason && !s.offseason.done) return `<p class="small">오프시즌 이적 시장 <b>${m(s).day}/${s.offseason.days}일차</b> · 진행은 <a href="#/dashboard">홈</a>에서 합니다.</p>`;
@@ -412,16 +412,34 @@ function logView(s) {
 const VIEWS = {
   contracts: s => contractsView(s), contract: (s, p) => contractDetail(s, p[1]), negotiate: (s, p) => negotiateView(s, p[1]),
   fa: s => faView(s), 'fa-offer': (s, p) => faOfferView(s, p[1]), trade: s => tradeView(s), 'trade-deal': (s, p) => tradeDealView(s, p[1]),
-  foreign: s => foreignView(s), scout: (s, p) => scoutView(s, p[1]), release: s => releaseView(s), finance: s => financeView(s), log: s => logView(s)
+  offers: s => offersView(s), foreign: s => foreignView(s), scout: (s, p) => scoutView(s, p[1]), release: s => releaseView(s), finance: s => financeView(s), log: s => logView(s)
 };
-const PARENT = { contract: 'contracts', negotiate: 'contracts', 'fa-offer': 'fa', 'trade-deal': 'trade', scout: 'foreign' };
+/** 받은 제안 · 진행 중인 제안 한곳에 모아 보기(트레이드 제안 수락·거절은 트레이드 화면과 같은 명령) */
+function offersView(s) {
+  const mk = m(s), me = s.userTeamId;
+  const names = ids => ids.map(id => playerLink(s.players[id])).join(', ') || '-';
+  const props = (mk?.proposals || []).filter(x => x.status === 'open');
+  const myFaOffers = Object.entries(mk?.offers || {}).filter(([, list]) => list.some(o => o.teamId === me)).map(([pid]) => s.players[pid]).filter(Boolean);
+  const myFas = (mk?.fa || []).map(id => s.players[id]).filter(p => p && p.lastTeamId === me);
+  const ren = (mk?.renewals || []).filter(id => mk.negotiations?.[id]?.status === 'open').map(id => s.players[id]).filter(Boolean);
+  return `${phaseNote(s)}
+    ${mk?.pendingTrade ? `<div class="card"><h3>최종 승인 대기 트레이드</h3><p>${teamChip(getTeam(s, mk.pendingTrade.deal.b))}: 내줄 선수 ${names(mk.pendingTrade.deal.aGives)} ↔ 받을 선수 ${names(mk.pendingTrade.deal.bGives)}</p>
+      <div class="actions"><button class="btn primary" data-act="confirmTrade">최종 승인</button><button class="btn ghost" data-act="cancelTrade">취소</button></div></div>` : ''}
+    <div class="card"><h3>받은 트레이드 제안 (${props.length})</h3>${props.length ? table(['구단', '받을 선수', '내줄 선수', '기한', ''], props.map(pr => [teamChip(getTeam(s, pr.from)), names(pr.give), names(pr.get), `${pr.expires}일차`, `<button class="btn small primary" data-prop="${esc(pr.id)}" data-ok="1">수락</button> <button class="btn small ghost" data-prop="${esc(pr.id)}" data-ok="0">거절</button>`])) : '<p class="muted">받은 트레이드 제안이 없습니다. AI 구단 제안은 트레이드 기간 중에 도착합니다.</p>'}</div>
+    ${resultBox('trade')}
+    <div class="card"><h3>우리가 낸 FA·자유계약 제안 (${myFaOffers.length})</h3>${myFaOffers.length ? table(['선수', '나이', 'OVR', '협상 상태', ''], myFaOffers.map(p => [playerLink(p), p.age, r(p.ovr), negStatus(s, p.id), `<a class="btn small" href="#/front/fa-offer/${esc(p.id)}">제안 보기</a>`])) : '<p class="muted">진행 중인 제안이 없습니다. <a href="#/front/fa">FA 시장</a>에서 제안할 수 있습니다.</p>'}</div>
+    <div class="card"><h3>FA 선언한 우리 선수 (${myFas.length})</h3>${myFas.length ? table(['선수', '나이', 'OVR', '받은 제안·상태', ''], myFas.map(p => [playerLink(p), p.age, r(p.ovr), negStatus(s, p.id), mk.status[p.id]?.open ? `<a class="btn small" href="#/front/fa-offer/${esc(p.id)}">잔류 제안</a>` : ''])) : '<p class="muted">없습니다.</p>'}</div>
+    <div class="card"><h3>연봉 협상 대기 (${ren.length})</h3>${ren.length ? table(['선수', '나이', 'OVR', ''], ren.map(p => [playerLink(p), p.age, r(p.ovr), `<a class="btn small" href="#/front/negotiate/${esc(p.id)}">협상</a>`])) : '<p class="muted">없습니다.</p>'}</div>`;
+}
+const PARENT = { offers: 'offers', contract: 'contracts', negotiate: 'contracts', 'fa-offer': 'fa', 'trade-deal': 'trade', scout: 'foreign' };
 
 export function render(s, view, params) {
+  if (view === 'offers') params = ['offers', ...params];
   const sub = VIEWS[params[0]] ? params[0] : 'contracts';
   // 다른 화면으로 이동하면 이전 화면의 결과 메시지를 지운다
   const route = params.join('/');
   if (ui.route !== route) { ui.route = route; ui.lastResult = {}; ui.waiveConfirm = null; }
-  return `<section class="card"><h2>프런트 오피스</h2>${tabs(PARENT[sub] || sub)}</section>${VIEWS[sub](s, params)}`;
+  return `<nav class="subnav" aria-label="이적시장 화면">${tabs(PARENT[sub] || sub)}</nav>${VIEWS[sub](s, params)}`;
 }
 
 /** 명령 실행 후 결과 메시지를 설정하고 화면을 다시 그린다 (메시지가 한 박자 늦게 보이지 않도록 한 번에 처리) */

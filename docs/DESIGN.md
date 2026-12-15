@@ -134,6 +134,17 @@ state = {
 - `storage/pack.js`: 저장 직전 은퇴 선수 기록의 0 항목 제거, 불러올 때 복원(무손실)
 - 세이브 v9: `MIGRATIONS[8]`이 시즌 기록 보충·이적 기록 복원·압축 적용
 
+## 4-7. 화면 구조 (v0.8)
+- `ui/app.js`: 셸(사이드바 10개 그룹 · 상단 바 · 경로 · 모바일 하단 메뉴 · 진행 대화상자)과 해시 라우터 `ROUTES`. 화면 모듈은 `render(state, view, params)` → HTML 문자열, `bind(root, state, view, params)` → 이벤트 연결. 그리기 오류는 화면 단위로 잡는다
+- `ui/nav.js`: 메뉴 정의 `MENU`(그룹 → 항목 `hash`)와 현재 위치 `locate(path)`
+- `ui/store.js`: 진행 `run(mode)`(하루·다음 경기·주·월·날짜·이벤트·자동·끝까지·오프시즌)과 정지 조건, `requestPause`, 세션 알림 `events`, `refresh`(화면만 다시 그리기)
+- `ui/prefs.js`: 테마·접은 패널·알림·정지 조건·재생 속도. `localStorage`에만 저장(세이브와 분리)
+- `ui/cache.js`: 게임 상태 수정 번호(`store.rev`) 기준 계산 캐시
+- `ui/notify.js`: 뉴스 분류·중요도, 상태 기반 확인할 일
+- `ui/charts.js`·`ui/icons.js`: SVG 그래프(표 대체 제공)·아이콘
+- 화면: `dashboard`·`home`(뉴스·알림)·`match`(일정·결과·경기 전·중계·박스스코어)·`league`(순위·포스트시즌·기록)·`roster`·`players`(검색·비교·부상·뎁스)·`analysis`·`teams`·`front`·`draft`·`farm`·`manager`·`club`·`history`·`settings`·`saves`
+- 스타일: `styles.css` CSS 변수(다크 `:root`, 라이트 `[data-theme="light"]`), 900px·640px 반응형 구간
+
 ## 5. 시즌
 
 - 일정: 라운드로빈 6사이클(3연전 4번 + 2연전 2번) → 팀당 144경기, 팀 간 16경기(홈 8·원정 8). 월요일 휴식, 7월 올스타 휴식.
@@ -164,4 +175,5 @@ state = {
 | 7 | AI 구단 | 일부 — 라인업·로테이션·불펜·부상 대응 AI. 남은 것: 영입·방출·트레이드·전략 차별화 |
 | 8 | 시즌·역사 | 대부분 — 포스트시즌·시상·통산 순위·은퇴 기록, v0.7 연도별 기록실·구단별 우승·수상/감독 경력·이적·계약 역사·명예의 전당·은퇴 데이터 압축 (`docs/V0.7_REPORT.md`). 남은 것: 단일 시즌 최고 기록, 구단별 역대 기록 화면 |
 | 9 | 테스트·밸런싱 | 진행 중 — 규칙 불변식 테스트, 10시즌 장기 검증(`docs/BALANCE_REPORT.md`). 남은 것: 후반 시즌 공격력 상승 추세, 블론세이브 빈도 보정 |
+| UI | 화면 개편 | v0.8 완료 — 디자인 시스템·메뉴·대시보드·중계·분석·모바일 (`docs/V0.8_REPORT.md`) |
 | 10 | 배포 | 미진행 — GitHub Pages 워크플로 (저장소가 비공개라 Pages 사용 조건 확인 필요) |
