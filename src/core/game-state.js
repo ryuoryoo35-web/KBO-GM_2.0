@@ -8,8 +8,9 @@ import { buildSchedule } from './season.js';
 import { initFrontOffice } from './front-office.js';
 import { initYouthSystem } from './youth.js';
 import { initClubs } from './club.js';
+import { initPeople } from './coaching.js';
 
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 
 export function makeCoaches(rng) {
   const r = () => Math.round(Math.max(20, Math.min(80, rng.normal(50, 9))));
@@ -114,6 +115,7 @@ export function createNewGame({ seed = Date.now() % 2147483647, userTeamId, year
   initYouthSystem(state);
   // v0.5: 구단 재정·시설·코칭스태프·구단주·팬 (난수 미사용)
   initClubs(state);
+  initPeople(state); // v0.6: 감독·코칭스태프 인물, FA 지도자 시장, 감독 성향 전술
   return state;
 }
 

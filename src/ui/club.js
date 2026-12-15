@@ -224,6 +224,7 @@ function staffView(s) {
   });
   const hist = c.staffHistory.slice(-30).reverse().map(h => [h.year, esc(STAFF_ROLES[h.role]?.label || h.role), esc(h.name), h.rating, money(h.salary), esc(h.event), h.severance ? money(h.severance) : '-']);
   return `<div class="card"><h2>코칭스태프</h2>
+    <p><a class="btn small" href="#/manager/staff">감독·전술 → 코칭스태프(능력·성향·후보·해임·성장 효과)</a></p>
     <div class="kpis"><div class="kpi"><span>인건비(보조 인력 포함)</span><b>${money(staffPayroll(t))}</b><small>코칭스태프 예산 ${money(b?.coaching || 0)}</small></div>
     <div class="kpi"><span>성장 반영 코치 능력</span><b>${t.coaches.hitting}/${t.coaches.pitching}/${t.coaches.fielding}/${t.coaches.development}</b><small>타격/투수/수비/육성</small></div></div>
     ${table(['보직', '이름', '능력', '연봉', '계약', '', `${y} 영입 후보(능력 · 연봉)`], rows)}

@@ -203,8 +203,10 @@ describe('대타·대주자', () => {
       expect(new Set(ids).size).toBe(9);
       expect(new Set(side.lineup.map(l => l.pos)).size).toBe(9);
       for (const l of side.lineup) if (l.pos !== 'DH') expect(side.defense[l.pos]).toBe(l.id);
-      for (const x of side.subs) {
-        const later = side.subs.filter(y => y.order === x.order).pop();
+      // v0.6: 대수비(dsubs 의 DEF)도 같은 타순 자리를 이어받으므로 함께 확인
+      const all = [...side.subs, ...(side.dsubs || []).filter(d => d.type === 'DEF')].sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
+      for (const x of all) {
+        const later = all.filter(y => y.order === x.order).pop();
         if (later === x) expect(side.lineup[x.order - 1].id).toBe(x.in);
       }
       expect(side.defense.C).toBeTruthy();

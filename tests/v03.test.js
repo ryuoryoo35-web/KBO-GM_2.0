@@ -366,6 +366,8 @@ describe('외국인 선수', () => {
     const cand = m.foreignPool.map(id => s.players[id]).find(p => !p.asia && !p.kboExperience);
     for (const k of ['nationality', 'age', 'pos', 'bats', 'throws', 'lastLeague', 'askUsd', 'wantYears', 'adaptability', 'injuryProne', 'personality']) expect(cand[k]).toBeDefined();
     // 사용자 구단 외국인 3명(재계약 협상 중 포함) → 일반 외국인 추가 불가
+    // (v0.6: 시즌 결과에 따라 사용자 구단 외국인이 은퇴할 수 있어, 일반 외국인 슬롯이 찬 구단을 사용자 구단으로 지정해 확인)
+    if (foreignSlots(s, s.userTeamId).openRegular > 0) s.userTeamId = s.teams.find(t => foreignSlots(s, t.id).openRegular === 0).id;
     const r = submitOffer(s, cand.id, { years: 1, usd: cand.askUsd });
     expect(r.status).toBe('invalid');
     const before = scoutedOvr(s, cand, s.userTeamId);
