@@ -122,7 +122,7 @@ function canonicalJson(s) {
 }
 
 function runSeed(seed, seasons, { onSeason } = {}) {
-  const s = createNewGame({ seed, userTeamId: 'TWI' });
+  const s = createNewGame({ seed, userTeamId: arg('--team', 'TWI') });
   if (!USER) s.settings.autoGM = true;
   const rows = [];
   const issues = [];
