@@ -1,4 +1,5 @@
 // 게임 상태 생성. 상태는 순수 데이터(JSON 직렬화 가능)로만 구성 → IndexedDB 저장·백업·마이그레이션이 쉬움
+import { ensureHistory } from './league-history.js';
 import { createRng } from './rng.js';
 import { TEAM_PRESETS } from '../data/teams.js';
 import { generatePlayer } from '../engines/player.js';
@@ -10,7 +11,7 @@ import { initYouthSystem } from './youth.js';
 import { initClubs } from './club.js';
 import { initPeople } from './coaching.js';
 
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 
 export function makeCoaches(rng) {
   const r = () => Math.round(Math.max(20, Math.min(80, rng.normal(50, 9))));
@@ -116,6 +117,7 @@ export function createNewGame({ seed = Date.now() % 2147483647, userTeamId, year
   // v0.5: 구단 재정·시설·코칭스태프·구단주·팬 (난수 미사용)
   initClubs(state);
   initPeople(state); // v0.6: 감독·코칭스태프 인물, FA 지도자 시장, 감독 성향 전술
+  ensureHistory(state); // v0.7: 이적·계약 역사, 명예의 전당
   return state;
 }
 

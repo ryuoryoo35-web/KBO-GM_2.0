@@ -52,6 +52,7 @@ select { background: var(--bg2); color: var(--text); border: 1px solid var(--lin
 
 .chip { display: inline-block; padding: 1px 7px; border-radius: 5px; font-size: .8rem; font-weight: 600; color: #fff; background: var(--c1); border-left: 3px solid var(--c2); white-space: nowrap; }
 .tag { display: inline-block; padding: 0 5px; border-radius: 4px; background: #334155; color: #cbd5e1; font-size: .72rem; font-weight: 500; vertical-align: middle; }
+.tag.hof { background: #a16207; color: #fef3c7; }
 .plink { color: var(--text); } .plink:hover { color: var(--accent2); }
 
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }

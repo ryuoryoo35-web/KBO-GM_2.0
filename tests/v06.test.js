@@ -505,7 +505,7 @@ describe('18. 세이브 변환 v7 → v8', () => {
     const contracts = clone(old.contracts);
     const m = migrate(old);
     expect(m.version).toBe(SAVE_VERSION);
-    expect(SAVE_VERSION).toBe(8);
+    expect(SAVE_VERSION).toBeGreaterThanOrEqual(8); // v0.7: 9 (v8→v9 연쇄 변환)
     expect(validateState(m)).toEqual([]);
     expect(Object.keys(m.players).sort()).toEqual(ids);
     expect(m.contracts).toEqual(contracts);

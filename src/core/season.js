@@ -21,6 +21,7 @@ import { staffWeekly, staffSeasonEnd, staffOffseason, staffSeasonStart } from '.
 import { recordPlayingTime, clubhouseDaily } from './clubhouse.js';
 import { aiTacticsReview, accumulateTactics } from './manager-ai.js';
 import { takeLiveBox } from './live-game.js';
+import { enrichSeason, historyOffseason, ensureHistory } from './league-history.js';
 
 export const SEASON_GAMES = 144;
 export const FARM_GROWTH_WEIGHT = 0.25;
@@ -412,6 +413,7 @@ function finalizeSeason(state) {
     if (!p) continue;
     for (const part of seasonSplits(state, id)) p.career.push({ year: state.year, teamId: part.teamId, bat: part.bat, pit: part.pit });
   }
+  ensureHistory(state);
   state.history.seasons.push({
     year: state.year,
     champion: state.postseason?.champion || null,
@@ -419,6 +421,7 @@ function finalizeSeason(state) {
     postseason: state.postseason?.series.map(s => ({ name: s.name, high: s.high, low: s.low, highWins: s.highWins, lowWins: s.lowWins })),
     awards
   });
+  enrichSeason(state, state.history.seasons.at(-1)); // v0.7: 정규시즌 1위·우승 감독·준우승·수상자 이름
   closeSeasonFront(state, awards);
   staffSeasonEnd(state); // v0.6: 감독 평가·명성·경질 압박·포스트시즌 보너스·지도자 경력
   closeClubSeason(state); // v0.5: 중계권·포스트시즌 배당, 스폰서 보너스, 구단주 평가, 팬·인기도, 시즌 재정 기록
@@ -427,6 +430,7 @@ function finalizeSeason(state) {
   offseasonDevelopment(state);
   youthOffseason(state); // v0.4: 신인 계약 마감·입단, 육성 선수, 아마추어 학년 진행, AI 육성 계획
   staffOffseason(state); // v0.6: 지도자 나이·능력·은퇴·은퇴 선수 전향, AI 감독 교체
+  historyOffseason(state); // v0.7: 명예의 전당 투표 · 은퇴 선수/만료 계약 압축
   openClubYear(state); // v0.5: 새 회계 연도 예산·스폰서·코치 계약·AI 재정 결정 (FA 시장 전에 예산 확정)
   openOffseason(state);
 }
@@ -476,6 +480,7 @@ export function startNextSeason(state) {
   offseasonDevelopment(state);
   youthOffseason(state);
   staffOffseason(state);
+  historyOffseason(state);
   openClubYear(state);
   if (state.contracts && !state.offseason) openOffseason(state);
   if (state.offseason && !state.offseason.done) finishOffseason(state);

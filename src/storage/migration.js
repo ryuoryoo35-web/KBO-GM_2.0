@@ -6,6 +6,7 @@ import { initFrontOffice } from '../core/front-office.js';
 import { initYouthSystem } from '../core/youth.js';
 import { initClubs, syncStaffEffects } from '../core/club.js';
 import { initPeople } from '../core/coaching.js';
+import { ensureHistory, backfillSeason, compactArchive } from '../core/league-history.js';
 import { DEFAULT_RULES } from '../data/league-rules.js';
 import { amRng, saveAmRng, generateAmateur, addSeasonLine, amateurSeasonLine, syncAmateurFields, migrateAmateurFields } from '../engines/amateur.js';
 
@@ -101,6 +102,28 @@ export const MIGRATIONS = {
     initPeople(s);
     for (const t of s.teams) if (t.club) syncStaffEffects(t);
     return { ...s, version: 8 };
+  },
+  // v8 → v9: 리그 역사 영구 보관. 시즌 기록에 정규시즌 1위·우승 감독(v0.6 평가 기록이 있으면)·수상자 이름을 보충하고,
+  // 남아 있는 트레이드 기록(전부)과 FA·외국인 계약 로그(최근 3,000건 안에 남은 것)를 영구 이적 역사로 옮긴다.
+  // 명예의 전당은 다음 시즌 마감부터 투표(대기 기간이 지난 은퇴 선수는 첫 투표에 후보). 은퇴 선수·만료 계약 압축. 난수 없음.
+  8: s => {
+    const h = ensureHistory(s);
+    for (const e of h.seasons) backfillSeason(s, e);
+    if (!h.moves.length) {
+      const short = id => s.teams.find(t => t.id === id)?.short || id || null;
+      const pl = id => { const p = s.players[id]; return p ? { id, name: p.name, pos: p.pos, age: null, ovr: null, foreign: !!p.foreign } : { id, name: id }; };
+      const items = [];
+      for (const tr of s.tradeHistory || []) items.push({ year: tr.year, date: tr.date || null, kind: 'trade', big: [...tr.aGives, ...tr.bGives].length >= 4, teamId: tr.a, teamShort: short(tr.a), otherTeamId: tr.b, otherShort: short(tr.b), aGives: tr.aGives.map(id => ({ ...pl(id), name: tr.names?.[id] || pl(id).name })), bGives: tr.bGives.map(id => ({ ...pl(id), name: tr.names?.[id] || pl(id).name })), tradeId: tr.id, migrated: true });
+      for (const tx of s.transactions || []) {
+        if (tx.type !== 'fa-sign' && tx.type !== 'foreign-sign') continue;
+        const total = tx.amount || 0;
+        items.push({ year: tx.year, date: tx.date || null, kind: tx.type === 'fa-sign' ? 'fa' : 'foreign', big: total >= 300000, teamId: tx.teamId, teamShort: short(tx.teamId), player: pl(tx.pids[0]), fromTeamId: tx.otherTeamId || null, fromShort: short(tx.otherTeamId), years: null, total, note: tx.note, migrated: true });
+      }
+      items.sort((a, b) => a.year - b.year);
+      items.forEach((x, i) => { h.moves.push({ id: `M${i + 1}`, ...x }); });
+    }
+    compactArchive(s);
+    return { ...s, version: 9 };
   }
 };
 

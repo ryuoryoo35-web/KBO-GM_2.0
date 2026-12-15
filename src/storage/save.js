@@ -3,6 +3,7 @@
 // - 저장할 때 이전 데이터를 같은 트랜잭션 안에서 백업 스토어로 옮김 → 저장 도중 실패해도 기존 세이브가 깨지지 않음
 // - 체크섬으로 손상 감지 → 손상 시 최근 백업에서 복구
 // - JSON 파일로 내보내기/가져오기 (기기 간 이동·외부 백업)
+import { packState, unpackState } from './pack.js';
 import { migrate, validateState } from './migration.js';
 import { SAVE_VERSION } from '../core/game-state.js';
 
@@ -51,7 +52,7 @@ export function makeMeta(state) {
 }
 
 export function serialize(state) {
-  const json = JSON.stringify(state);
+  const json = JSON.stringify(packState(state)); // v0.7: 은퇴 선수 기록 무손실 압축
   return { json, sum: checksum(json) };
 }
 
@@ -82,7 +83,7 @@ export async function saveGame(slot, state) {
 function decode(rec) {
   if (!rec) return null;
   if (checksum(rec.json) !== rec.sum) throw new Error('체크섬 불일치(데이터 손상)');
-  const state = migrate(JSON.parse(rec.json));
+  const state = migrate(unpackState(JSON.parse(rec.json)));
   const errs = validateState(state);
   if (errs.length) throw new Error(errs.join(', '));
   return state;
@@ -148,7 +149,7 @@ export function importState(text) {
   try { obj = JSON.parse(text); } catch { throw new Error('JSON 파일이 아닙니다.'); }
   if (obj?.format !== 'kbo-gm-2-save' || !obj.data) throw new Error('KBO GM 2.0 세이브 파일이 아닙니다.');
   if (obj.sum && checksum(JSON.stringify(obj.data)) !== obj.sum) throw new Error('파일이 손상되었거나 수정되었습니다(체크섬 불일치).');
-  const state = migrate(obj.data);
+  const state = migrate(unpackState(obj.data));
   const errs = validateState(state);
   if (errs.length) throw new Error(`세이브 데이터 이상: ${errs.join(', ')}`);
   return state;
