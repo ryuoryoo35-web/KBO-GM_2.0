@@ -180,7 +180,9 @@ describe('FA', () => {
     const id = m.fa.slice().sort((a, b) => s.players[b].ovr - s.players[a].ovr)[0];
     const st = m.status[id];
     const prev = st.prevTeam;
-    const bidders = s.teams.filter(t => t.id !== prev && t.roster.length < 55).slice(0, 3).map(t => t.id);
+    // v0.5: 결정 시점에 자금을 다시 확인하므로, 제안액을 감당할 수 있는 구단만 제안자로 고른다
+    const bidders = s.teams.filter(t => t.id !== prev && t.roster.length < 55 && financeSummary(s, t.id).available >= st.ask.aav * 1.2).slice(0, 3).map(t => t.id);
+    expect(bidders.length).toBe(3);
     m.offers[id] = bidders.map((tid, i) => ({ teamId: tid, years: st.ask.years, aav: Math.round(st.ask.aav * (1.05 + i * 0.05) / 100) * 100, signingBonus: 0, options: [], incentives: [], day: 0 }));
     st.decisionDay = 1;
     const recvBefore = financeSummary(s, prev, s.year + 1).spent.compRecv;

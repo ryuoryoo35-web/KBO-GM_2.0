@@ -226,7 +226,7 @@ describe('8. 구버전(v5) 세이브 불러오기', () => {
     const contracts = clone(s.contracts);
     const out = migrate(s);
     expect(out.version).toBe(SAVE_VERSION);
-    expect(SAVE_VERSION).toBe(6);
+    expect(SAVE_VERSION).toBeGreaterThanOrEqual(6); // v0.5부터 7(이후 버전으로도 변환이 이어져야 함)
     expect(validateState(out)).toEqual([]);
     expect(Object.keys(out.players).sort()).toEqual(playerIds);
     expect(out.contracts).toEqual(contracts);

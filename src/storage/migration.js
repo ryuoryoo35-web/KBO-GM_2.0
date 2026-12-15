@@ -4,6 +4,7 @@ import { upgradePlayerToV2 } from '../engines/player.js';
 import { buildDepth } from '../engines/ai.js';
 import { initFrontOffice } from '../core/front-office.js';
 import { initYouthSystem } from '../core/youth.js';
+import { initClubs } from '../core/club.js';
 import { DEFAULT_RULES } from '../data/league-rules.js';
 import { amRng, saveAmRng, generateAmateur, addSeasonLine, amateurSeasonLine, syncAmateurFields, migrateAmateurFields } from '../engines/amateur.js';
 
@@ -86,6 +87,12 @@ export const MIGRATIONS = {
       migrateAmateurFields(s);
     }
     return { ...s, version: 6 };
+  },
+  // v6 → v7: 구단 재정·시설 8종·코칭스태프·구단주·팬·스폰서. 기존 선수 ID·계약·v0.3 재정 기록(team.finance)은 그대로 두고,
+  // 기존 코치 능력치·시설 수치를 같은 효과가 나는 코치·시설 레벨로 옮긴다. 난수를 쓰지 않는다.
+  6: s => {
+    initClubs(s);
+    return { ...s, version: 7 };
   }
 };
 

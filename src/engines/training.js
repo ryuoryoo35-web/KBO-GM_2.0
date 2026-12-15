@@ -3,6 +3,7 @@ import { clamp } from '../core/rng.js';
 import { TRAINING, TRAIN_TARGETS } from './development.js';
 import { calcOvr, POS_KO } from './player.js';
 import { hash01 } from './amateur.js';
+import { facilityTrainMult } from './finance.js';
 
 export const HITTER_PROGRAMS = ['balanced', 'batting', 'power', 'discipline', 'defense', 'running'];
 export const PITCHER_PROGRAMS = ['balanced', 'velocity', 'stuff', 'command', 'breaking', 'stamina'];
@@ -60,7 +61,9 @@ export function initFacilities(team) {
 export function devContext(state, team, p, playing) {
   const fac = team?.facilities?.training ?? 50;
   const inten = INTENSITY[p.intensity] || INTENSITY.normal;
-  const mult = inten.growth * (1 + (fac - 50) / 300) * (p.focusDev ? 1.08 : 1);
+  // v0.5: 구단 재정 데이터가 있으면 시설 8종 중 훈련 관련 시설(실내·야외·웨이트·2군)과 육성 투자액으로 계산
+  const facMult = team?.club ? facilityTrainMult(state, team, p) : 1 + (fac - 50) / 300;
+  const mult = inten.growth * facMult * (p.focusDev ? 1.08 : 1);
   return { playing, coach: team?.coaches, training: p.training || 'balanced', injuredDays: p.seasonInjDays || 0, trainMult: mult, side: PROGRAM_SIDE[p.training] };
 }
 

@@ -14,6 +14,7 @@ import { syncLegacySalary } from '../engines/contracts.js';
 import { addInto, avg, obp, slg, ops, era, whip, winPct } from './stats.js';
 import { youthBeforeDay, youthDaily, youthOffseason, youthSeasonStart } from './youth.js';
 import { farmShare } from '../engines/farm.js';
+import { clubDay, clubPostseasonGame, closeClubSeason, openClubYear, clubSeasonStart, injuryMult, healMult } from './club.js';
 import { devContext, snapshot, recordGrowth } from '../engines/training.js';
 import { ruleValue, DEFAULT_RULES } from '../data/league-rules.js';
 
@@ -107,8 +108,9 @@ function postGame(state, box, rng, date) {
   for (const side of [box.home, box.away]) {
     const team = findTeam(state, side.teamId);
     let rosterChanged = false;
+    const facility = injuryMult(team, state); // v0.5: 웨이트·의료 시설, 트레이너 팀장
     const hurt = (p, ctx) => {
-      const inj = rollInjury(rng, p, { ...ctx, dayNo });
+      const inj = rollInjury(rng, p, { ...ctx, dayNo, facility });
       if (!inj) return;
       applyInjury(p, inj, { year: state.year, dayNo, date });
       rosterChanged = true;
@@ -134,6 +136,7 @@ function postGame(state, box, rng, date) {
 export function dailyRecovery(state, rng) {
   const healed = [];
   const dayNo = state.dayNo || 0;
+  const heal = Object.fromEntries(state.teams.map(t => [t.id, healMult(t, state)])); // v0.5: 의료 시설·트레이너
   for (const p of Object.values(state.players)) {
     if (p.retired) continue;
     const rec = ((p.recovery ?? 55) - 55) * 0.05;
@@ -143,7 +146,7 @@ export function dailyRecovery(state, rng) {
     const target = p.adapt ? 100 - adaptationPenalty(state, p) : 100;
     if (rng) p.condition = Math.round(clamp((p.condition ?? 100) + rng.normal(0, 2.5) + (target - (p.condition ?? 100)) * 0.2, 80, 112));
     if (p.injury) p.seasonInjDays = (p.seasonInjDays || 0) + 1;
-    if (healDay(p, dayNo)) healed.push(p);
+    if (healDay(p, dayNo, heal[p.teamId] ?? 1)) healed.push(p);
   }
   const teams = new Set(healed.map(p => p.teamId));
   for (const id of teams) { const t = findTeam(state, id); if (t) autoAssignSquads(t, state.players); }
@@ -199,6 +202,7 @@ export function simDay(state) {
   const rng = createRng(1);
   rng.state = state.rngState || state.seed;
   const results = [];
+  const boxesToday = [];
   for (const g of day.games) {
     if (g.played) continue;
     const keepLog = g.home === state.userTeamId || g.away === state.userTeamId;
@@ -212,11 +216,13 @@ export function simDay(state) {
     state.results[g.id] = sum;
     if (!keepLog) { box.log = []; delete box.pas; }
     state.boxes[g.id] = box;
+    boxesToday.push(box);
     results.push(sum);
   }
   pruneLogs(state);
   dailyRecovery(state, rng);
   frontDaily(state);
+  clubDay(state, day, boxesToday); // v0.5: 관중·입장권·상품·운영비·스폰서·중계권·팬 만족도
   youthDaily(state); // v0.4: 2군 경기 · 전환 훈련 · AI 스카우팅
   state.dayIndex += 1;
   state.rngState = rng.state;
@@ -278,6 +284,7 @@ export function simPostseasonGame(state) {
   box.postseason = s.name; box.gameNo = n + 1;
   postGame(state, box, rng, date);
   dailyRecovery(state, rng);
+  clubPostseasonGame(state, box); // v0.5: 포스트시즌 입장 수입(배당 풀)·상품·운영비
   state.boxes[game.id] = box;
   const winner = box.home.runs > box.away.runs ? game.home : box.home.runs < box.away.runs ? game.away : null;
   if (winner === s.high) s.highWins += 1; else if (winner === s.low) s.lowWins += 1;
@@ -398,10 +405,12 @@ function finalizeSeason(state) {
     awards
   });
   closeSeasonFront(state, awards);
+  closeClubSeason(state); // v0.5: 중계권·포스트시즌 배당, 스폰서 보너스, 구단주 평가, 팬·인기도, 시즌 재정 기록
   state.phase = 'offseason';
   // v0.3: 성장·노화·은퇴를 오프시즌 시작 시점에 처리한 뒤(경기 난수 스트림 그대로 사용) 이적 시장을 연다
   offseasonDevelopment(state);
   youthOffseason(state); // v0.4: 신인 계약 마감·입단, 육성 선수, 아마추어 학년 진행, AI 육성 계획
+  openClubYear(state); // v0.5: 새 회계 연도 예산·스폰서·코치 계약·AI 재정 결정 (FA 시장 전에 예산 확정)
   openOffseason(state);
 }
 
@@ -449,6 +458,7 @@ export function startNextSeason(state) {
   // 이전 버전 세이브(오프시즌 처리 전 저장)도 같은 순서로 처리
   offseasonDevelopment(state);
   youthOffseason(state);
+  openClubYear(state);
   if (state.contracts && !state.offseason) openOffseason(state);
   if (state.offseason && !state.offseason.done) finishOffseason(state);
   const rng = createRng(1);
@@ -493,6 +503,7 @@ export function startNextSeason(state) {
     state.offseason = null;
   }
   youthSeasonStart(state);
+  clubSeasonStart(state); // v0.5
   news(state, state.schedule[0].date, `${state.year} 시즌이 시작됩니다.`);
 }
 

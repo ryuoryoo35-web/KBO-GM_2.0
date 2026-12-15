@@ -31,7 +31,7 @@ export function injuryRisk(p, ctx = {}) {
   const reinj = p.reinjury && ctx.dayNo != null && ctx.dayNo <= p.reinjury.until ? 1.8 : 1;
   const body = Math.exp((p.injuryProne - 50) / 30) * Math.exp(-((p.durability ?? 55) - 55) / 40) * Math.exp(-((p.recovery ?? 55) - 55) / 70);
   // v0.4: 훈련 강도·프로그램 배율 (기본 '보통'이면 1)
-  return base * (ctx.workload ?? 1) * age * fatigue * freq * pitches * history * reinj * body * trainingInjuryMult(p);
+  return base * (ctx.workload ?? 1) * age * fatigue * freq * pitches * history * reinj * body * trainingInjuryMult(p) * (ctx.facility ?? 1); // v0.5: 시설·트레이너
 }
 
 /** 부상 판정. 반환: 새 부상 객체 또는 null */
@@ -56,9 +56,9 @@ export function applyInjury(p, inj, { year, dayNo, date } = {}) {
 }
 
 /** 하루 경과: 회복 능력·나이에 따라 재활 진행. 반환: 복귀했으면 true */
-export function healDay(p, dayNo = null) {
+export function healDay(p, dayNo = null, facilityMult = 1) {
   if (!p.injury) return false;
-  const speed = clamp(1 + ((p.recovery ?? 55) - 55) * 0.008 - Math.max(0, p.age - 32) * 0.02, 0.7, 1.35);
+  const speed = clamp(1 + ((p.recovery ?? 55) - 55) * 0.008 - Math.max(0, p.age - 32) * 0.02, 0.7, 1.35) * facilityMult; // v0.5: 의료 시설·트레이너
   p.injury.days -= speed;
   if (p.injury.days <= p.injury.total * 0.3 && p.injury.phase === '치료') p.injury.phase = '재활';
   if (p.injury.days <= 0) {

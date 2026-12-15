@@ -4,6 +4,7 @@
 // - 샐러리캡 계산(상위 40명, 외국인·신인 제외)과 FA 자격·등급 판정은 state.rules(리그 규정 설정)를 따른다.
 import { clamp } from '../core/rng.js';
 import { DEFAULT_RULES, ruleValue, capFor, minSalaryFor } from '../data/league-rules.js';
+import { post, spendingRoom, splitInt } from './finance.js';
 
 export const CONTRACT_TYPES = { rookie: '신인', salary: '일반 연봉', fa: 'FA', multi: '다년', foreign: '외국인', short: '단기', develop: '육성' };
 export const CONTRACT_STATUS = { active: '계약 중', expired: '만료', released: '방출', retired: '은퇴', terminated: '해지' };
@@ -213,6 +214,9 @@ export function ensureFinance(state, team) {
 }
 export function budgetFor(state, team, year) {
   const f = ensureFinance(state, team);
+  // v0.5: 구단 재정(예산 배분)이 있으면 그 해 선수단 예산을 쓴다
+  const cb = team.club?.budgets?.[year]?.player;
+  if (cb != null) return (f.budget[year] = cb);
   if (f.budget[year] == null) f.budget[year] = roundMoney(capFor(rulesOf(state), year) * (WEALTH_BUDGET[team.wealth] ?? 1));
   return f.budget[year];
 }
@@ -227,6 +231,8 @@ export function charge(state, teamId, cat, amount, note, { year = contractYear(s
   if (!team || !amount) return;
   const fy = financeYear(state, team, year);
   fy[cat] = (fy[cat] || 0) + amount;
+  // v0.5: 구단 장부(현금·월별·항목별)에도 같은 거래를 기록
+  if (team.club) post(state, team, cat, amount, note || '', { year, log, date });
   if (log) {
     const f = ensureFinance(state, team);
     f.ledger.push({ year, cat, amount: Math.round(amount), note, date });
@@ -282,13 +288,17 @@ export function financeSummary(state, teamId, year = contractYear(state)) {
   }
   const budget = budgetFor(state, team, year);
   const payroll = domestic + foreign;
-  const oneOff = fy.bonus + fy.release + fy.compPaid - fy.compRecv + fy.options + fy.penalty + fy.scouting;
+  // v0.5: 구단 재정이 있으면 스카우팅은 별도 스카우트 예산에서 나가므로 선수단 예산에서 뺀다
+  const oneOff = fy.bonus + fy.release + fy.compPaid - fy.compRecv + fy.options + fy.penalty + (team.club ? 0 : fy.scouting);
   const committed = payroll + oneOff;
   const cap = capFor(rulesOf(state), year);
   const capUsed = capPayroll(state, teamId, year);
+  // v0.5: 예산 여유와 별개로 실제 자금(현금 + 남은 신용 한도 - 최소 보유 현금)이 부족하면 그만큼만 쓸 수 있다
+  const liquidity = spendingRoom(state, team);
   return {
     year, budget, payroll, domestic, foreign, guaranteedFuture: roundMoney(guaranteedFuture), futureByYear,
-    spent: { ...fy }, oneOff, committed, available: budget - committed,
+    spent: { ...fy }, oneOff, committed, budgetRoom: budget - committed, liquidity: Number.isFinite(liquidity) ? liquidity : null,
+    available: Math.min(budget - committed, liquidity),
     cap, capUsed, capRoom: cap - capUsed, overStreak: team.finance?.overStreak || 0
   };
 }
@@ -300,7 +310,7 @@ export function payDailySalaries(state) {
     if (c.status !== 'active' || !c.teamId) continue;
     const s = c.salaryByYear[state.year];
     if (!s) continue;
-    const amt = s / n;
+    const amt = splitInt(s, n, state.dayIndex); // 정수 분할: 시즌 전체 합계가 연봉과 정확히 일치
     c.paid[state.year] = (c.paid[state.year] || 0) + amt;
     charge(state, c.teamId, c.type === 'foreign' ? 'foreign' : 'salary', amt, '', { year: state.year, log: false });
   }

@@ -13,6 +13,7 @@ import * as saves from './saves.js';
 import * as front from './front.js';
 import * as draft from './draft.js';
 import * as farm from './farm.js';
+import * as club from './club.js';
 
 const ROUTES = {
   dashboard: { label: '홈', mod: dashboard },
@@ -23,12 +24,13 @@ const ROUTES = {
   standings: { label: '순위', mod: league, view: 'standings' },
   stats: { label: '기록', mod: league, view: 'stats' },
   front: { label: '프런트', mod: front },
+  club: { label: '구단 운영', mod: club },
   draft: { label: '드래프트', mod: draft },
   dev: { label: '육성', mod: farm },
   history: { label: '역대 기록', mod: history },
   saves: { label: '저장', mod: saves }
 };
-const NAV = ['dashboard', 'roster', 'front', 'draft', 'dev', 'schedule', 'standings', 'stats', 'history', 'saves'];
+const NAV = ['dashboard', 'roster', 'front', 'club', 'draft', 'dev', 'schedule', 'standings', 'stats', 'history', 'saves'];
 
 function parseHash() {
   const [name, ...params] = (location.hash.replace(/^#\/?/, '') || 'dashboard').split('/');
