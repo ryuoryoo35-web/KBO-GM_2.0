@@ -39,7 +39,6 @@ export function deleteCustomTactic(state, teamId, name) {
   const t = team(state, teamId);
   t.customTactics = (t.customTactics || []).filter(x => x.name !== name);
 }
-export const presetList = () => Object.entries(TACTIC_PRESETS).map(([k, v]) => ({ key: k, label: v.label }));
 
 /** 라인업 방식: auto(감독 AI) · manual(사용자 저장 라인업, 상대 선발 우/좌 별도) */
 export function setLineupMode(state, teamId, mode) {

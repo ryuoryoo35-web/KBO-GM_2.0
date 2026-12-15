@@ -1,5 +1,6 @@
 // v0.6 AI 감독 운영: 시즌 중 작전 결과를 보고 전술을 조정(성향 기준값 ±20 안에서). 사용자 구단 전술은 건드리지 않는다.
 // 숨겨진 능력 보정 없음 — 같은 경기 엔진·같은 전술 항목을 쓴다.
+import { humanGM } from './control.js';
 import { clamp } from './rng.js';
 import { managerOf } from './coaching.js';
 import { personalityTactics, normalizeTactics } from '../engines/tactics.js';
@@ -23,7 +24,7 @@ export function accumulateTactics(state, box) {
 export function aiTacticsReview(state) {
   if (!state.people) return;
   for (const t of state.teams) {
-    if (t.id === state.userTeamId) continue;
+    if (humanGM(state, t.id)) continue;
     const mgr = managerOf(state, t);
     const acc = t.tacSeason;
     if (!mgr || !acc || acc.year !== state.year) continue;

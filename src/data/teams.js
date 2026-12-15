@@ -14,6 +14,3 @@ export const TEAM_PRESETS = [
   { id: 'DIN', name: '창원 다이노스', short: '창원',  city: '창원', stadium: 'changwon', colors: ['#315288', '#AF917B'], wealth: 'LOW',  strategy: 'develop',   legacy: 52 }
 ];
 
-export function getTeamPreset(id) {
-  return TEAM_PRESETS.find(t => t.id === id);
-}

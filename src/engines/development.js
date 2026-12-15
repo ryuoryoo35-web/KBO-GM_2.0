@@ -2,7 +2,8 @@
 // 반영 요소: 현재 능력·잠재력·나이(선수별 전성기 나이)·출장 기회·훈련 방향·코치 능력·부상·컨디션·경기 경험·개인 성장 속도
 // 안정장치: 능력치별 시즌 변화 ±7 제한, 잠재력을 크게 넘는 성장 억제, 모든 유망주가 성장하지는 않음(정체 확률)
 import { clamp } from '../core/rng.js';
-import { calcOvr, battingStyleOf, setUsage } from './player.js';
+import { calcOvr, battingStyleOf, setUsage, stableKey } from './player.js';
+import { hash01 } from './amateur.js';
 
 export const BAT_KEYS = ['contact', 'power', 'eye', 'avoidK', 'gap'];
 export const RUN_KEYS = ['speed', 'steal', 'baserun'];
@@ -127,9 +128,35 @@ export function developPlayer(rng, p, ctx = {}) {
 }
 
 /** 은퇴 판정 */
-export function shouldRetire(rng, p) {
-  if (p.age >= 42) return true;
-  if (p.age < 34) return false;
-  const pr = (p.age - 33) * 0.09 + Math.max(0, 55 - p.ovr) * 0.025 + ((p.injury && p.injury.days > 150) ? 0.2 : 0);
-  return rng.chance(clamp(pr, 0, 0.95));
+/**
+ * v0.9 은퇴 확률(0~1). 나이 하나로 일괄 은퇴하지 않도록 여러 요인을 합친다.
+ * - 나이: 33세 전후부터 가파르게 오른다. 선수마다 성향(해시, 난수 미사용)에 따라 체감 나이가 ±2세 다르다
+ * - 기량: 30세 이상에서 OVR 52 미만이면 오른다(무소속은 나이와 무관)
+ * - 출장 기회: 30세 이상이 지난 시즌 출장 비중 25% 미만이면 오른다
+ * - 부상: 장기 부상 중이거나 부상 이력이 많으면 오른다
+ * - 성향: 돈을 중시하는 선수는 조금 더 오래 뛴다(prefs.money)
+ * - 계약: 남은 계약이 있으면 크게 낮아진다. 무소속(미계약)이면 크게 오르고, 미계약 기간이 길수록 더 오른다
+ * ctx: { playing, yearsLeft, free, unsignedYears }
+ */
+export function retireChance(p, ctx = {}) {
+  if (p.age >= 42) return 1;
+  const free = !!ctx.free;
+  if (!free && p.age < 30) return 0;
+  const age = p.age - (hash01(stableKey(p), 'retire-drive') - 0.5) * 4;
+  const playing = ctx.playing ?? 0.5;
+  let pr = 0;
+  if (age >= 33) pr += (age - 32.5) * 0.085;
+  else if (age >= 30) pr += (age - 29.5) * 0.015;
+  pr += Math.max(0, 52 - p.ovr) * (p.age >= 30 || free ? 0.03 : 0);
+  if (p.age >= 30 && playing < 0.25) pr += (0.25 - playing) * 0.5;
+  if (p.injury && p.injury.days > 150) pr += 0.2;
+  if (p.age >= 30) pr += Math.max(0, (p.injuryHistory?.length || 0) - 3) * 0.03;
+  if (p.prefs?.money) pr *= clamp(1.25 - p.prefs.money * 0.25, 0.85, 1.15);
+  if (ctx.yearsLeft > 0) pr *= 0.35;
+  if (free) pr += 0.12 + 0.15 * (ctx.unsignedYears || 0) + (p.age >= 30 ? 0.15 : 0);
+  return clamp(pr, 0, 0.97);
+}
+export function shouldRetire(rng, p, ctx = {}) {
+  const pr = retireChance(p, ctx);
+  return pr >= 1 || (pr > 0 && rng.chance(pr));
 }

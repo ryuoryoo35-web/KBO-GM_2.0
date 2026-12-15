@@ -36,7 +36,6 @@ export const ROLE_DEFS = {
   data: { label: '데이터 분석 팀장', group: 'front', base: 8000, w: { data: 0.7, tactics: 0.3 } }
 };
 export const ROLE_KEYS = Object.keys(ROLE_DEFS);
-export const COACH_ROLE_KEYS = ROLE_KEYS.filter(r => ['coach', 'farm', 'support'].includes(ROLE_DEFS[r].group));
 
 /**
  * 감독 성향: 기본 전술 기울기(tilt) + 판단 방식(decide). 어느 성향도 모든 능력치·상황에서 유리하지 않도록
@@ -89,7 +88,5 @@ export const TACTIC_PRESETS = {
   data: { label: '데이터 분석형', set: { approach: 'obp', steal: 40, bunt: 15, shift: 80, platoon: 80, ibb: 25, tto: 1, hitAndRun: 40 } }
 };
 
-/** 선수단 분위기 효과 한도 (경기력 영향은 매우 작게) */
-export const CLUBHOUSE = { moraleBatterCap: 1.2, moralePitcherCap: 0.8 };
 
 export const NATIONS = ['한국', '한국', '한국', '한국', '한국', '한국', '한국', '한국', '미국', '일본', '도미니카', '대만'];

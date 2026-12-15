@@ -1,7 +1,7 @@
 {
   "name": "kbo-gm-2",
   "private": true,
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "KBO GM 2.0 - 한국 프로야구 구단 운영 시뮬레이션",
   "type": "module",
   "scripts": {

@@ -128,7 +128,9 @@ export const FINANCE_RULES = {
     goalFail: { value: 7, verified: false, note: '목표 1개 실패 시 신뢰도 하락(구단주 인내심으로 나눔)' },
     facilityBlockTrust: { value: 30, verified: false, note: '이 신뢰도 미만이면 시설 투자 보류' },
     warningTrust: { value: 25, verified: false, note: '해임 경고 신뢰도' },
-    fireTrust: { value: 12, verified: false, note: '2년 연속 이 신뢰도 미만이면 해임 통보' }
+    fireTrust: { value: 12, verified: false, note: '2년 연속 이 신뢰도 미만이면 해임 통보' },
+    surplusReserve: { value: 0.5, verified: false, note: 'v0.9 모기업 정산: 시즌 마감 때 (현금-부채)가 그해 매출의 이 비율을 넘으면 초과분 일부를 모기업이 회수(지원금 축소·배당). 자본잠식 긴급 증자와 대칭' },
+    surplusReturn: { value: 0.5, verified: false, note: 'v0.9 모기업 정산: 초과분 중 회수 비율' }
   }
 };
 
@@ -165,7 +167,9 @@ export const EXPENSE_CATS = {
   scouting: '스카우트', development: '육성 투자', marketing: '마케팅', facilityInvest: '시설 투자', facilityMaint: '시설 유지비', interest: '이자'
 };
 // 재정 거래 중 손익이 아닌 자금 흐름(대출 실행·상환)
-export const FLOW_CATS = { loanIn: '차입', loanRepay: '대출 상환' };
+export const FLOW_CATS = { loanIn: '차입', loanRepay: '대출 상환', ownerReturn: '모기업 정산(잉여 현금 회수)' };
+/** 현금이 줄어드는 자금 흐름 */
+export const FLOW_OUT = new Set(['loanRepay', 'ownerReturn']);
 
 // ---- 가상 스폰서 기업(실존 기업 아님) ----
 export const SPONSOR_NAMES = ['한빛전자', '청솔건설', '푸른생명', '누리통신', '가온식품', '다온자동차', '미르카드', '라온증권', '솔빛에너지', '아라제약', '나래항공', '바름은행', '별빛음료', '단비화학', '하늘마트', '은하게임즈', '초록제과', '도담물산', '새봄화장품', '해오름타이어'];

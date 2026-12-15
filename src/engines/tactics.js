@@ -150,5 +150,3 @@ export function buntHitP(batter, thirdRange, charge = 50) {
   return clamp(0.32 + (batter.bat.speed - 60) * 0.008 + (buntSkill(batter) - 55) * 0.004 - (thirdRange - 55) * 0.004 - (charge - 50) * 0.003, 0.05, 0.7);
 }
 
-/** 성향별 판단 문구 */
-export const STYLE_LABEL = s => PERSONALITIES[s]?.label || '균형형';

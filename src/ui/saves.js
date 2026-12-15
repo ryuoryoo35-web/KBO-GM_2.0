@@ -31,7 +31,7 @@ async function drawSlots(root) {
         ${sl.slot !== 'auto' ? `<button class="btn small" data-save="${sl.slot}">여기에 저장</button>` : ''}
         ${sl.empty ? '' : `<button class="btn small ghost" data-load="${sl.slot}">불러오기</button><button class="btn small ghost danger" data-del="${sl.slot}">삭제</button>`}
       </div>
-      ${backups.length ? `<div class="backups small">백업: ${backups.map(b => `<button class="link" data-restore="${sl.slot}|${esc(b.savedAt)}">${new Date(b.savedAt).toLocaleString('ko-KR')} (${esc(b.meta.record)})</button>`).join(' ')}</div>` : ''}
+      ${backups.length ? `<div class="backups small">백업: ${backups.map(b => `<button class="link" data-restore="${sl.slot}|${esc(b.savedAt)}">${new Date(b.savedAt).toLocaleString('ko-KR')} (${esc(b.meta.record)})${b.original ? ` · 변환 전 원본 v${esc(b.version ?? 0)}` : ''}</button>`).join(' ')}</div>` : ''}
     </div>`);
   }
   el.innerHTML = html.join('');

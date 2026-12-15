@@ -458,7 +458,8 @@ export function offseasonDevelopment(state) {
       p.serviceYears += s && (s.bat.g + s.pit.g) > 0 ? 1 : 0;
       p.injury = p.injury && p.injury.days > 100 ? { ...p.injury, days: p.injury.days - 100, phase: '재활' } : null;
       p.fatigue = 0;
-      if (shouldRetire(rng, p)) retiredNow.push(p);
+      const ct = p.contractId && state.contracts?.[p.contractId];
+      if (shouldRetire(rng, p, { playing, yearsLeft: ct && ct.status === 'active' ? Math.max(0, ct.endYear - state.year) : 0 })) retiredNow.push(p);
     }
     for (const p of retiredNow) {
       p.retired = true; p.retiredYear = state.year;

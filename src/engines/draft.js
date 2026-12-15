@@ -1,10 +1,11 @@
 // 신인 드래프트 · 신인 계약
 // 순서: 직전 시즌 순위 역순(출처 확인, rules.draft.method), 11라운드(출처 확인). 지명권 트레이드·지명 포기는 설정값.
 // 지명과 계약은 별도 단계: 지명 → 계약 협상(계약금·연봉·기간) → 계약 체결 시 소속·계약 ID·재정 반영 → 오프시즌 개장 때 로스터 등록.
+import { humanGM } from '../core/control.js';
 import { clamp } from '../core/rng.js';
 import { ruleValue, DEFAULT_RULES } from '../data/league-rules.js';
 import { AMATEUR_TYPES } from '../data/amateur.js';
-import { estimate, levelOf, scoutingReport } from './scouting.js';
+import { estimate, levelOf, scoutingReport, perceivedPotential } from './scouting.js';
 import { eligibility, entryType, hash01, syncAmateurFields } from './amateur.js';
 import { createContract, charge, minSalary, rulesOf } from './contracts.js';
 
@@ -155,7 +156,7 @@ export function positionNeed(state, team, p) {
   const same = q => (p.isPitcher ? q.isPitcher : !q.isPitcher && (q.pos === p.pos || (['LF', 'CF', 'RF'].includes(p.pos) && ['LF', 'CF', 'RF'].includes(q.pos))));
   const ofGroup = ['LF', 'CF', 'RF'].includes(p.pos) ? 3 : 1;
   const depth = roster.filter(same);
-  const young = depth.filter(q => q.age <= 24 && q.potential >= 60).length;
+  const young = depth.filter(q => q.age <= 24 && perceivedPotential(state, team.id, q) >= 60).length;
   const starters = depth.filter(q => q.ovr >= 55).length;
   const draftedSame = drafted.filter(same).length;
   const target = p.isPitcher ? { young: 8, starters: 12, draft: 6 } : p.pos === 'C' ? { young: 2, starters: 2, draft: 1 } : { young: 2 * ofGroup, starters: 2 * ofGroup, draft: 1 * ofGroup };
@@ -222,7 +223,7 @@ export function aiChoose(state, teamId) {
   for (const p of cands) { const v = draftValue(state, team, p); if (v > bv) { bv = v; best = p; } }
   const pk = currentPick(state);
   // 로스터 여유: 시즌 후 정리 가능한 선수(유망주·최근 입단·외국인 제외, 최대 16명)까지 감안
-  const cuttable = Math.min(16, team.roster.map(id => state.players[id]).filter(p => p && !p.foreign && !(p.age <= 24 && p.potential >= 62) && (p.rookieYear ?? 0) < state.year - 1).length);
+  const cuttable = Math.min(16, team.roster.map(id => state.players[id]).filter(p => p && !p.foreign && !(p.age <= 24 && perceivedPotential(state, team.id, p) >= 62) && (p.rookieYear ?? 0) < state.year - 1).length);
   const devRules = state.rules?.development || DEFAULT_RULES.development;
   const rosterCap = Math.min(ruleValue(rulesOf(state).rosterMax), ruleValue(devRules.aiRosterTarget ?? DEFAULT_RULES.development.aiRosterTarget) + 3);
   const rosterRoom = rosterCap - team.roster.length + cuttable - Object.values(state.draft.signings).filter(s => s.teamId === teamId).length;
@@ -241,7 +242,7 @@ export function aiPickOnce(state) {
 /** 사용자 순번이 올 때까지 AI 지명 진행 */
 export function runUntilUser(state) {
   let n = 0;
-  while (currentPick(state) && currentPick(state).teamId !== state.userTeamId && n++ < 500) aiPickOnce(state);
+  while (currentPick(state) && !humanGM(state, currentPick(state).teamId) && n++ < 500) aiPickOnce(state);
   return currentPick(state);
 }
 /** 남은 지명 전체 자동 진행(사용자 순번도 AI 판단으로 대신 지명) */
@@ -411,7 +412,7 @@ export function aiSignDevPlayers(state, teamId) {
   let n = 0;
   for (const { p } of cands) {
     if (n >= want || devRosterCount(state, team) >= max) break;
-    if (p.potential < 55 && !levelOf(team, p.id)) continue;
+    if (perceivedPotential(state, team.id, p) < 55 && !levelOf(team, p.id)) continue;
     try { if (signDevPlayer(state, teamId, p.id).result === 'signed') n++; } catch { /* 다음 후보 */ }
   }
   return n;

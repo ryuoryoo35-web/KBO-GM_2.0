@@ -2,6 +2,7 @@
 // - 계산식은 engines/finance.js(순수 함수), 이 파일은 상태 변경과 일정 연결을 맡는다.
 // - 난수를 쓰지 않는다(스폰서 제안·코치 후보는 구단·연도·순번 해시로 결정) → 경기·프런트 난수 스트림과 무관, 같은 진행이면 같은 결과.
 // - 모든 구단(AI 포함)이 같은 규칙: 현금·신용 한도·구단주 승인 범위 안에서만 쓴다.
+import { humanGM } from './control.js';
 import { clamp } from './rng.js';
 import { FINANCE_RULES, FACILITY_TYPES, FACILITY_KEYS, FACILITY_MAX, OWNER_TYPES, BUDGET_KEYS, BUDGET_KO, SPONSOR_NAMES, INCOME_CATS, EXPENSE_CATS } from '../data/finance-rules.js';
 import { FAMILY_NAMES, GIVEN_NAMES } from '../data/names.js';
@@ -457,7 +458,7 @@ export function renewStaff(state, teamId, role, years = 2) {
 /** 계약 만료 코치 처리(새 회계 연도): AI는 예산 안에서 재계약·교체, 사용자는 자동 1년 재계약(교체는 사용자가 직접) */
 function staffYearEnd(state, t, year) {
   const c = t.club;
-  const ai = t.id !== state.userTeamId;
+  const ai = !humanGM(state, t.id);
   if (state.people) {
     // v0.6: 계약 만료 → 사용자는 1년 자동 재계약(교체는 직접), AI는 재계약 또는 시장에서 더 나은 지도자
     for (const s of c.staff.slice()) {
@@ -768,6 +769,11 @@ export function closeClubSeason(state) {
       post(state, t, 'ownerCapital', bailout, '모기업 긴급 증자(자본잠식 해소)');
       dTrust -= fr(state, 'owner.bailoutTrustHit');
     }
+    // v0.9 모기업 정산: 잉여 현금이 매출 대비 너무 크면 초과분 일부를 모기업이 회수한다(AI·사용자 공통).
+    // 30시즌 시뮬레이션에서 시설이 최고 단계에 이른 부자 구단의 현금이 1,000억 원 이상 쌓이며 예산(재정 건전성 배율)을 계속 키우던 문제의 근본 원인 대응.
+    let ownerReturn = 0;
+    const surplus = c.cash - debtOf(t) - Math.max(0, income) * fr(state, 'owner.surplusReserve');
+    if (!bailout && surplus > 0) ownerReturn = post(state, t, 'ownerReturn', roundMoney(surplus * fr(state, 'owner.surplusReturn')), '모기업 정산(잉여 현금 회수)');
     const before = c.owner.trust;
     c.owner.trust = Math.round(clamp(c.owner.trust + dTrust, 0, 100));
     // 단장 평가: 신뢰도 25 미만 경고, 2년 연속 12 미만이면 해임
@@ -794,7 +800,7 @@ export function closeClubSeason(state) {
       homeGames: ss.homeGames, attendance: ss.attendance, avgAttendance, occupancy, sellouts: ss.sellouts, ticketPrice: c.ticket.price,
       sponsors: sponsorIncome(t, year), sponsorCount: activeSponsors(t, year).length,
       facilities: { ...c.facilities }, popularity: Math.round(c.popularity), fanSatisfaction: Math.round(c.fanSatisfaction), trust: c.owner.trust,
-      budget: bud ? { ...bud } : null, overItems: bs.overItems.map(r => r.key), bailout, postseasonShare: dist?.shares?.[t.id] || 0
+      budget: bud ? { ...bud } : null, overItems: bs.overItems.map(r => r.key), bailout, ownerReturn, postseasonShare: dist?.shares?.[t.id] || 0
     });
     c.closedThrough = year;
     // AI 구단 거래 내역은 최근 300건만 보관(장부 월별·항목별 합계는 영구 보존)
@@ -811,7 +817,7 @@ export function openClubYear(state) {
     const c = t.club;
     if (c.openedYear >= year) continue;
     c.openedYear = year;
-    const ai = t.id !== state.userTeamId;
+    const ai = !humanGM(state, t.id);
     completeFacilityProjects(state, t);
     // 구단주 목표
     c.owner.goals = makeOwnerGoals(state, t, year);
@@ -897,7 +903,7 @@ export function clubSeasonStart(state) {
     if (c.openedYear < state.year) { const y0 = state.year; state.year -= 1; openClubYear(state); state.year = y0; }
     // 사용자 구단의 처리하지 않은 스폰서 제안: 자동 운영 설정이면 조건이 좋은 순서로 체결, 아니면 만료
     if (c.sponsorOffers.length) {
-      if (t.id !== state.userTeamId || state.settings?.autoSponsor !== false) autoSponsors(state, t);
+      if (!humanGM(state, t.id) || state.settings?.autoSponsor !== false) autoSponsors(state, t);
       else { for (const o of c.sponsorOffers) c.sponsorHistory.push({ year: state.year, event: '제안 만료', name: o.name, annual: o.annual, years: o.years }); c.sponsorOffers = []; }
     }
     c.budgets[state.year] ||= defaultBudget(state, t, state.year);

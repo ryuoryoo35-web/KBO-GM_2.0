@@ -4,7 +4,7 @@
 // - 명예의 전당 투표는 난수 대신 해시로 결정한다(같은 세이브면 같은 결과).
 import { h01, hnorm } from '../engines/tactics.js';
 import { addInto } from './stats.js';
-import { emptyBatStats, emptyPitStats } from '../engines/player.js';
+import { emptyBatStats, emptyPitStats, stableKey } from '../engines/player.js';
 
 /** 명예의 전당 규칙(게임 기본값 — KBO 공식 명예의 전당 규정이 아님) */
 export const HOF_RULES = {
@@ -183,6 +183,7 @@ export function hofManagerScore(m) {
   return Math.round((m.ks.length * 22 + m.regular.length * 6 + m.ps * 3 + m.w * 0.06 + Math.max(0, pct - 0.5) * m.seasons * 40) * 10) / 10;
 }
 /** 득표율: 점수(선수 200점·감독 170점 = 약 50%) + 기자단 판단 차이(해시) + 후보 기간 누적 지지 */
+// v0.9: 선수 id에는 생성 시각이 들어가므로 해시 키는 stableKey(결정적)를 쓴다
 function votePct(id, year, score, yearsOn, center = HOF_RULES.center) {
   const base = 100 / (1 + Math.exp(-(score - center) / 20));
   return Math.round(Math.max(0, Math.min(100, base + hnorm('hof', id, year) * 4 + Math.min(10, (yearsOn - 1) * 1.6))) * 10) / 10;
@@ -220,7 +221,7 @@ export function hofVote(state, rules = HOF_RULES) {
   for (const b of Object.values(h.hof.ballot)) {
     const yearsOn = b.history.length + 1;
     const score = b.kind === 'player' ? hofScore(state, state.players[b.id], awards).score : hofManagerScore(mh[b.id] || { ks: [], regular: [], ps: 0, w: 0, l: 0, seasons: 0 });
-    const pct = votePct(b.id, year, score, yearsOn, b.kind === 'manager' ? rules.mgrCenter : rules.center);
+    const pct = votePct(b.kind === 'player' && state.players[b.id] ? stableKey(state.players[b.id]) : b.id, year, score, yearsOn, b.kind === 'manager' ? rules.mgrCenter : rules.center);
     b.history.push({ year, pct });
     result.push({ id: b.id, kind: b.kind, name: b.name, pos: b.pos || null, score, pct, yearsOn });
   }

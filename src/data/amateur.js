@@ -23,8 +23,6 @@ export const AMATEUR_TYPES = {
 // 10시즌 시뮬레이션에서 1군 평균 능력·득점 환경이 v0.3과 비슷하게 유지되도록 맞춘 보정값(게임 밸런스 값).
 export const POT_SHIFT = { high_school: -25, junior_college: -23, four_year_college: -23, independent_league: -22, international: -23 };
 export const TYPE_ORDER = ['high_school', 'junior_college', 'four_year_college', 'early_draft_entry', 'independent_league', 'international'];
-// amateurCareerType 값(선수 경력 유형). 드래프트 참가 유형(draftEntryType: regular/early/open)과는 별개
-export const CAREER_TYPES = TYPE_ORDER;
 // 아마추어 레벨(level) → 학교 구분
 export const LEVEL_SCHOOL = { high_school: '고등학교', junior_college: '2년제 대학', college: '4년제 대학', independent: '독립리그', international: '해외' };
 
