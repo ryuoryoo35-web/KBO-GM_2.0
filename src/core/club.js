@@ -769,6 +769,11 @@ export function closeClubSeason(state) {
       post(state, t, 'ownerCapital', bailout, '모기업 긴급 증자(자본잠식 해소)');
       dTrust -= fr(state, 'owner.bailoutTrustHit');
     }
+    // v0.9 모기업 정산: 잉여 현금이 매출 대비 너무 크면 초과분 일부를 모기업이 회수한다(AI·사용자 공통).
+    // 30시즌 시뮬레이션에서 시설이 최고 단계에 이른 부자 구단의 현금이 1,000억 원 이상 쌓이며 예산(재정 건전성 배율)을 계속 키우던 문제의 근본 원인 대응.
+    let ownerReturn = 0;
+    const surplus = c.cash - debtOf(t) - Math.max(0, income) * fr(state, 'owner.surplusReserve');
+    if (!bailout && surplus > 0) ownerReturn = post(state, t, 'ownerReturn', roundMoney(surplus * fr(state, 'owner.surplusReturn')), '모기업 정산(잉여 현금 회수)');
     const before = c.owner.trust;
     c.owner.trust = Math.round(clamp(c.owner.trust + dTrust, 0, 100));
     // 단장 평가: 신뢰도 25 미만 경고, 2년 연속 12 미만이면 해임
@@ -795,7 +800,7 @@ export function closeClubSeason(state) {
       homeGames: ss.homeGames, attendance: ss.attendance, avgAttendance, occupancy, sellouts: ss.sellouts, ticketPrice: c.ticket.price,
       sponsors: sponsorIncome(t, year), sponsorCount: activeSponsors(t, year).length,
       facilities: { ...c.facilities }, popularity: Math.round(c.popularity), fanSatisfaction: Math.round(c.fanSatisfaction), trust: c.owner.trust,
-      budget: bud ? { ...bud } : null, overItems: bs.overItems.map(r => r.key), bailout, postseasonShare: dist?.shares?.[t.id] || 0
+      budget: bud ? { ...bud } : null, overItems: bs.overItems.map(r => r.key), bailout, ownerReturn, postseasonShare: dist?.shares?.[t.id] || 0
     });
     c.closedThrough = year;
     // AI 구단 거래 내역은 최근 300건만 보관(장부 월별·항목별 합계는 영구 보존)

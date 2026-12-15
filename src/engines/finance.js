@@ -2,7 +2,7 @@
 // - 금액은 만원 단위 정수. 모든 계산 결과는 Math.round 로 정수화한 뒤 장부에 기록한다.
 // - 이 모듈은 core(시즌 흐름)를 가져오지 않는 계산·장부 함수만 둔다(테스트 가능한 순수 함수 위주).
 import { clamp } from '../core/rng.js';
-import { FINANCE_RULES, INCOME_CATS, EXPENSE_CATS, FLOW_CATS, RIVALS, cityKm, FACILITY_TYPES, FACILITY_KEYS, BUDGET_KEYS } from '../data/finance-rules.js';
+import { FINANCE_RULES, INCOME_CATS, EXPENSE_CATS, FLOW_CATS, FLOW_OUT, RIVALS, cityKm, FACILITY_TYPES, FACILITY_KEYS, BUDGET_KEYS } from '../data/finance-rules.js';
 import { getStadium } from '../data/stadiums.js';
 import { capFor, DEFAULT_RULES } from '../data/league-rules.js';
 
@@ -54,7 +54,7 @@ export function post(state, team, cat, amount, note = '', { year = fiscalYear(st
   b[kind][cat] = (b[kind][cat] || 0) + amt;
   const m = (b.months[month] ||= { in: {}, out: {}, flow: {} });
   m[kind][cat] = (m[kind][cat] || 0) + amt;
-  const sign = kind === 'out' || (kind === 'flow' && cat === 'loanRepay') ? -1 : 1;
+  const sign = kind === 'out' || (kind === 'flow' && FLOW_OUT.has(cat)) ? -1 : 1;
   team.club.cash += sign * amt;
   if (log) team.club.ledger.push({ year, month, date: date || null, kind, cat, amount: amt, note, cash: team.club.cash });
   return amt;
