@@ -19,6 +19,17 @@ export const MIGRATIONS = {
       t.depth = buildDepth(t, s.players); // 1·2군 배정은 유지하고 보직(로테이션·필승조·마무리)만 새 적성 기준으로 재구성
     }
     return { ...s, version: 2, dayNo: s.dayNo ?? (s.dayIndex || 0) };
+  },
+  // 2 → 3: 감독 투수 운용 성향(tactics.hook)이 모든 구단 50으로 같던 세이브에 구단별 성향 부여 (구단 ID로 정해지는 결정적 값)
+  2: s => {
+    for (const t of s.teams || []) {
+      t.tactics = t.tactics || { style: 'balanced', steal: 50, bunt: 50, hook: 50 };
+      if (t.tactics.hook == null || t.tactics.hook === 50) {
+        const h = [...String(t.id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 17);
+        t.tactics.hook = 20 + (h % 61); // 20~80
+      }
+    }
+    return { ...s, version: 3 };
   }
 };
 

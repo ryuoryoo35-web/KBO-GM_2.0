@@ -135,7 +135,17 @@ export function gamePlan(team, players, sp, oppThrows, dayNo = null) {
   const lineup = buildLineup(team, players, oppThrows);
   const d = team.depth;
   const avail = d.bullpen.filter(id => id !== sp && relieverAvailable(players[id], dayNo));
-  return { team, lineup, sp, bullpen: avail, closer: d.closer, setup: d.setup, tactics: team.tactics || {} };
+  // 벤치: 선발 라인업에 들지 않은 1군 야수(부상 제외) — 대타·대주자 후보
+  const inLineup = new Set(lineup.map(l => l.id));
+  const bench = team.roster.filter(id => { const p = players[id]; return p && !p.isPitcher && p.squad === '1군' && healthy(p) && !inLineup.has(id); });
+  return { team, lineup, bench, sp, bullpen: avail, closer: d.closer, setup: d.setup, tactics: team.tactics || {} };
+}
+
+/** 감독 투수 운용 성향 라벨 (tactics.hook) */
+export function pitchingStyle(hook = 50) {
+  if (hook <= 35) return { key: 'trust', label: '선발 신뢰형', desc: '선발을 8회까지 끌고 가고, 잘 던지는 중간 투수에게 2이닝을 맡기며, 실점해도 쉽게 바꾸지 않음' };
+  if (hook >= 65) return { key: 'quick', label: '빠른 교체형', desc: '리드 상황이면 6회부터 불펜을 가동하고, 구원이 1점만 줘도 동점 주자가 나가면 교체' };
+  return { key: 'balanced', label: '균형형', desc: '7회부터 리드 상황 불펜 가동, 구원은 한 이닝씩, 2실점 위기에 교체' };
 }
 
 export { FIELD_POSITIONS };
