@@ -20,6 +20,7 @@ const SEASONS = Number(arg('--seasons', 30));
 const USER = process.argv.includes('--user');
 const OUT = arg('--out', null);
 const REPRO = process.argv.includes('--repro');
+const DUMP = arg('--dump', ''); // 마지막 상태를 seed별 JSON으로 저장할 폴더(분석용)
 
 const hash = str => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(16); };
 const mean = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
@@ -128,6 +129,7 @@ function runSeed(seed, seasons, { onSeason } = {}) {
   const seasonTotals = {}; // year → 시즌 종료 시점 리그 합계(기록 보존 검사용)
   const hashes = [];
   const minRoster = ruleValue((s.rules?.development || DEFAULT_RULES.development).emergencyRosterMin);
+  let mgrAtStart = Object.fromEntries(s.teams.map(t => [t.id, t.club?.staff.find(x => x.role === 'manager')?.id || null]));
   for (let y = 0; y < seasons; y++) {
     const t0 = Date.now();
     let guard = 0;
@@ -156,7 +158,7 @@ function runSeed(seed, seasons, { onSeason } = {}) {
       const fs = financeSummary(s, t.id, year);
       const loans = (t.club?.loans || []).reduce((a, l) => a + (l.balance ?? l.amount ?? 0), 0);
       const r = st.find(x => x.team.id === t.id);
-      return { id: t.id, rank: r.rank, pct: r3(r.pct), rs: r.rs, ra: r.ra, strategy: t.strategy, cash: Math.round(t.club?.cash ?? 0), income: Math.round(pr.income), expense: Math.round(pr.expense), net: Math.round(pr.net), loans: Math.round(loans), payroll: Math.round(fs.payroll), budget: Math.round(fs.budget), roster: t.roster.length, manager: t.club?.staff.find(x => x.role === 'manager')?.id || null, trust: t.club?.owner?.trust ?? null };
+      return { id: t.id, rank: r.rank, pct: r3(r.pct), rs: r.rs, ra: r.ra, strategy: t.strategy, cash: Math.round(t.club?.cash ?? 0), income: Math.round(pr.income), expense: Math.round(pr.expense), net: Math.round(pr.net), loans: Math.round(loans), payroll: Math.round((t.club?.books?.[year]?.out?.salary || 0) + (t.club?.books?.[year]?.out?.foreign || 0)), ownerReturn: Math.round(t.club?.books?.[year + 1]?.flow?.ownerReturn || t.club?.books?.[year]?.flow?.ownerReturn || 0), budget: Math.round(fs.budget), roster: t.roster.length, manager: t.club?.staff.find(x => x.role === 'manager')?.id || null, trust: t.club?.owner?.trust ?? null };
     });
     const life = lifeMetrics(s, year);
     // 오프시즌·다음 시즌
@@ -166,7 +168,9 @@ function runSeed(seed, seasons, { onSeason } = {}) {
     const after = checkIntegrity(s);
     for (const x of after) issues.push({ year: s.year, when: 'new-season', ...x });
     // 감독 교체: 이전 시즌 감독과 비교
-    const mgrChanges = s.teams.filter(t => (t.club?.staff.find(x => x.role === 'manager')?.id || null) !== teams.find(x => x.id === t.id).manager).length;
+    const mgrNow = Object.fromEntries(s.teams.map(t => [t.id, t.club?.staff.find(x => x.role === 'manager')?.id || null]));
+    const mgrChanges = s.teams.filter(t => mgrNow[t.id] !== mgrAtStart[t.id]).length; // 시즌 개막 기준 감독이 바뀐 구단 수(시즌 중·오프시즌 포함)
+    mgrAtStart = mgrNow;
     const row = {
       year, champion: hist?.champion, regular: hist?.regularChampion || st[0].team.id, ms: Date.now() - t0,
       pctSd: r3(sd(st.map(r => r.pct))), pctMax: r3(st[0].pct), pctMin: r3(st.at(-1).pct),
@@ -201,6 +205,7 @@ for (const seed of SEEDS) {
   const byCode = {};
   for (const x of r.issues) (byCode[x.code] ||= []).push(x);
   for (const [code, list] of Object.entries(byCode)) { console.log(`  ! ${code} ${list.length}건`); for (const x of list.slice(0, 3)) console.log('     ', x.year, x.when || '', x.msg); }
+  if (DUMP) writeFileSync(`${DUMP}/state-${seed}.json`, serialize(r.final).json);
   all.push({ seed, rows: r.rows, issues: r.issues, hashes: r.hashes, size: r.size });
 }
 if (REPRO) {
