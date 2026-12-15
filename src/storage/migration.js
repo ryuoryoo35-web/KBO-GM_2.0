@@ -3,6 +3,8 @@ import { SAVE_VERSION } from '../core/game-state.js';
 import { upgradePlayerToV2 } from '../engines/player.js';
 import { buildDepth } from '../engines/ai.js';
 import { initFrontOffice } from '../core/front-office.js';
+import { initYouthSystem } from '../core/youth.js';
+import { DEFAULT_RULES } from '../data/league-rules.js';
 
 /** MIGRATIONS[n] : 버전 n → n+1 변환 */
 export const MIGRATIONS = {
@@ -46,6 +48,18 @@ export const MIGRATIONS = {
     if (s.phase === 'regular') for (const p of Object.values(s.players)) if (p.teamId && p.squad === '1군') p.regDays = Math.round((s.dayIndex || 0) * 1.3);
     for (const p of Object.values(s.players)) p.career = p.career || [];
     return { ...s, version: 4 };
+  },
+  // 4 → 5: 신인 드래프트·아마추어 DB·스카우팅·2군·육성 (v0.4). 기존 선수 id·계약·통산 기록은 건드리지 않고 새 데이터만 추가한다.
+  //        규정: 최저 연봉·보유 한도가 v0.3 기본값 그대로일 때만 새 확인값(2027 최저연봉 3,300만·보유 68명)으로 갱신(사용자가 바꾼 값은 유지).
+  4: s => {
+    s.rules ||= JSON.parse(JSON.stringify(DEFAULT_RULES));
+    const r = s.rules;
+    if (r.minSalary && typeof r.minSalary === 'object' && !r.minSalary.byYear && r.minSalary.value === 3000 && !r.minSalary.verified) r.minSalary = JSON.parse(JSON.stringify(DEFAULT_RULES.minSalary));
+    if (r.rosterMax && typeof r.rosterMax === 'object' && r.rosterMax.value === 58 && !r.rosterMax.verified) r.rosterMax = JSON.parse(JSON.stringify(DEFAULT_RULES.rosterMax));
+    for (const k of ['draft', 'development', 'amateur']) if (!r[k]) r[k] = JSON.parse(JSON.stringify(DEFAULT_RULES[k]));
+    initYouthSystem(s);
+    // 이미 드래프트 일자가 지난 시즌 도중 세이브: 다음 진행일에 드래프트가 열린다. 포스트시즌·오프시즌 세이브는 오프시즌 처리 때 자동 진행.
+    return { ...s, version: 5 };
   }
 };
 

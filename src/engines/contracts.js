@@ -3,9 +3,9 @@
 // - 금액 단위는 만원. 연봉은 정규시즌 일정에 따라 매일 나누어 지급(재정 반영)된다.
 // - 샐러리캡 계산(상위 40명, 외국인·신인 제외)과 FA 자격·등급 판정은 state.rules(리그 규정 설정)를 따른다.
 import { clamp } from '../core/rng.js';
-import { DEFAULT_RULES, ruleValue, capFor } from '../data/league-rules.js';
+import { DEFAULT_RULES, ruleValue, capFor, minSalaryFor } from '../data/league-rules.js';
 
-export const CONTRACT_TYPES = { rookie: '신인', salary: '일반 연봉', fa: 'FA', multi: '다년', foreign: '외국인', short: '단기' };
+export const CONTRACT_TYPES = { rookie: '신인', salary: '일반 연봉', fa: 'FA', multi: '다년', foreign: '외국인', short: '단기', develop: '육성' };
 export const CONTRACT_STATUS = { active: '계약 중', expired: '만료', released: '방출', retired: '은퇴', terminated: '해지' };
 export const STRATEGIES = {
   contend: '우승 도전형', balanced: '균형 운영형', rebuild: '리빌딩형', develop: '유망주 육성형', frugal: '재정 안정형'
@@ -14,7 +14,7 @@ export const STRATEGIES = {
 export const WEALTH_BUDGET = { HIGH: 1.18, MID: 1.0, LOW: 0.86 };
 
 export const rulesOf = state => state.rules || DEFAULT_RULES;
-export const minSalary = state => ruleValue(rulesOf(state).minSalary);
+export const minSalary = (state, year) => minSalaryFor(rulesOf(state), year ?? (state.phase === 'offseason' ? state.year + 1 : state.year));
 /** 계약 체결 시점에서의 '다가오는 시즌' — 오프시즌 계약은 다음 해부터 시작 */
 export const contractYear = state => (state.phase === 'offseason' ? state.year + 1 : state.year);
 

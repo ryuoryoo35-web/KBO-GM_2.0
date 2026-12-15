@@ -6,6 +6,7 @@ import { contractOf, marketValue, remainingGuaranteed, yearsLeft, perfScore, rul
 import { emptyBatStats, emptyPitStats } from './player.js';
 import { autoAssignSquads } from './ai.js';
 import { ruleValue } from '../data/league-rules.js';
+import { pickValue, draftRules } from './draft.js';
 
 // 전략별 가중치: now(즉시 전력), future(미래 가치), money(잔여 계약 부담에 대한 민감도)
 export const STRATEGY_WEIGHTS = {
@@ -88,8 +89,19 @@ export function validateTrade(state, deal) {
   const ta = state.teams.find(t => t.id === deal.a), tb = state.teams.find(t => t.id === deal.b);
   if (!ta || !tb) { errors.push('존재하지 않는 구단입니다.'); return errors; }
   const all = [...deal.aGives, ...deal.bGives];
-  if (!deal.aGives.length || !deal.bGives.length) errors.push('양쪽 모두 1명 이상 포함해야 합니다.');
+  const aP = deal.aPicks || [], bP = deal.bPicks || [];
+  if ((!deal.aGives.length && !aP.length) || (!deal.bGives.length && !bP.length)) errors.push(aP.length || bP.length ? '양쪽 모두 선수 또는 지명권을 1개 이상 포함해야 합니다.' : '양쪽 모두 1명 이상 포함해야 합니다.');
   if (new Set(all).size !== all.length) errors.push('같은 선수가 중복으로 포함되어 있습니다.');
+  // v0.4: 신인 지명권 (설정에서 허용할 때만, 아직 행사하지 않은 지명권만)
+  if (aP.length || bP.length) {
+    if (!draftRules(state).pickTrading) errors.push('지명권 트레이드가 허용되지 않는 설정입니다.');
+    for (const [team, list] of [[ta, aP], [tb, bP]]) for (const k of list) {
+      const y = Number(String(k).split(':')[0]);
+      if (state.draftPicks?.[k] !== team.id) errors.push(`${team.short}: 보유하지 않은 지명권입니다 (${k}).`);
+      else if (y < state.year || (y === state.year && state.draft?.year === y && state.draft.status !== 'upcoming')) errors.push(`이미 행사된(또는 진행 중인) 드래프트의 지명권입니다 (${k}).`);
+    }
+    if (new Set([...aP, ...bP]).size !== aP.length + bP.length) errors.push('같은 지명권이 중복으로 포함되어 있습니다.');
+  }
   const dayNo = state.dayNo || 0;
   for (const [team, list] of [[ta, deal.aGives], [tb, deal.bGives]]) {
     for (const id of list) {
@@ -121,9 +133,10 @@ export function validateTrade(state, deal) {
  * AI 판단. aiTeam 입장에서 받는 선수(incoming)와 주는 선수(outgoing)의 가치를 비교한다.
  * 결과: accept | counter | reject (+ 이유, 역제안)
  */
-export function evaluateTrade(state, aiTeamId, incoming, outgoing, { margin = 0.06 } = {}) {
+export function evaluateTrade(state, aiTeamId, incoming, outgoing, { margin = 0.06, inPicks = [], outPicks = [] } = {}) {
   const val = id => playerTradeValue(state, state.players[id], aiTeamId, { excluding: outgoing });
-  const inVals = incoming.map(val), outVals = outgoing.map(id => playerTradeValue(state, state.players[id], aiTeamId));
+  const inVals = [...incoming.map(val), ...inPicks.map(k => pickValue(state, k, aiTeamId))];
+  const outVals = [...outgoing.map(id => playerTradeValue(state, state.players[id], aiTeamId)), ...outPicks.map(k => pickValue(state, k, aiTeamId))];
   const gain = packageValue(inVals), loss = packageValue(outVals);
   const team = state.teams.find(t => t.id === aiTeamId);
   const reasons = [];
@@ -141,7 +154,7 @@ export function evaluateTrade(state, aiTeamId, incoming, outgoing, { margin = 0.
   else { result = 'reject'; reasons.push(gain < loss * 0.5 ? '가치 차이가 너무 큽니다' : '제안 가치가 부족합니다'); }
   const st = team.strategy;
   if (st === 'rebuild' || st === 'develop') { if (incoming.some(id => state.players[id].age >= 32)) reasons.push('고연령 선수는 선호하지 않습니다'); }
-  if (st === 'contend' && incoming.every(id => state.players[id].ovr < 50)) reasons.push('즉시 전력감을 원합니다');
+  if (st === 'contend' && incoming.length && incoming.every(id => state.players[id].ovr < 50)) reasons.push('즉시 전력감을 원합니다');
   return { result, gain: round1(gain), loss: round1(loss), need: round1(need), reasons, inVals, outVals };
 }
 const round1 = v => Math.round(v * 10) / 10;
@@ -225,8 +238,11 @@ export function executeTrade(state, deal, { date = null } = {}) {
   for (const id of deal.bGives) movePlayer(state, id, deal.a, '트레이드', date);
   const dayNo = state.dayNo || 0;
   for (const id of [...deal.aGives, ...deal.bGives]) state.players[id].lastTradedDay = dayNo;
+  for (const k of deal.aPicks || []) state.draftPicks[k] = deal.b;
+  for (const k of deal.bPicks || []) state.draftPicks[k] = deal.a;
   for (const t of [deal.a, deal.b]) autoAssignSquads(state.teams.find(x => x.id === t), state.players);
   const rec = { id: `T${(state.seq.trade = (state.seq?.trade || 0) + 1)}`, year: state.year, date, phase: state.phase, a: deal.a, b: deal.b, aGives: deal.aGives.slice(), bGives: deal.bGives.slice(), names: Object.fromEntries([...deal.aGives, ...deal.bGives].map(id => [id, state.players[id].name])) };
+  if (deal.aPicks?.length || deal.bPicks?.length) { rec.aPicks = (deal.aPicks || []).slice(); rec.bPicks = (deal.bPicks || []).slice(); }
   (state.tradeHistory ||= []).push(rec);
   return rec;
 }

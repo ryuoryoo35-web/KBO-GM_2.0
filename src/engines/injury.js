@@ -1,5 +1,6 @@
 // 부상 시스템: 8개 부위, 경미/보통/심각 단계, 치료 → 재활 → 복귀, 복귀 직후 재발 위험
 import { clamp } from '../core/rng.js';
+import { trainingInjuryMult } from './training.js';
 
 /** 부상 유형: part(부위), 단계별 결장일 범위, 투수/야수 가중치 */
 export const INJURY_TYPES = [
@@ -29,7 +30,8 @@ export function injuryRisk(p, ctx = {}) {
   const history = 1 + recent * 0.25;
   const reinj = p.reinjury && ctx.dayNo != null && ctx.dayNo <= p.reinjury.until ? 1.8 : 1;
   const body = Math.exp((p.injuryProne - 50) / 30) * Math.exp(-((p.durability ?? 55) - 55) / 40) * Math.exp(-((p.recovery ?? 55) - 55) / 70);
-  return base * (ctx.workload ?? 1) * age * fatigue * freq * pitches * history * reinj * body;
+  // v0.4: 훈련 강도·프로그램 배율 (기본 '보통'이면 1)
+  return base * (ctx.workload ?? 1) * age * fatigue * freq * pitches * history * reinj * body * trainingInjuryMult(p);
 }
 
 /** 부상 판정. 반환: 새 부상 객체 또는 null */
