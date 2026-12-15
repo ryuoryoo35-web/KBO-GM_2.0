@@ -295,7 +295,8 @@ export function youthOffseason(state) {
  * (게임 AI 규칙. 실제 구단 운영 사례를 옮긴 것이 아님)
  */
 export function reviewStrategy(state, t) {
-  if (humanGM(state, t.id) || t.strategy === 'frugal' || t.strategy === 'develop') return null;
+  // v0.9: 육성(develop)·긴축(frugal) 구단도 성적·선수단·재정에 따라 방향을 바꾼다(이전에는 고정이라 30시즌 내내 같은 전략).
+  if (humanGM(state, t.id)) return null;
   t.strategySince ??= state.year - 3;
   if (state.year - t.strategySince < 3) return null;
   const seasons = (state.history?.seasons || []).slice(-2);
@@ -309,11 +310,23 @@ export function reviewStrategy(state, t) {
   const age = first.reduce((a, p) => a + p.age, 0) / Math.max(1, first.length);
   const ovrOf = team => { const f = team.roster.map(id => state.players[id]).filter(p => p && !p.retired && p.squad === '1군'); return f.reduce((a, p) => a + p.ovr, 0) / Math.max(1, f.length); };
   const ovrRank = [...state.teams].sort((a, b) => ovrOf(b) - ovrOf(a)).findIndex(x => x.id === t.id) + 1;
+  // 재정 상태: (현금 - 부채) / 연 매출. 구단 재정 모델이 없는 구단(테스트용 축소 상태)은 판단하지 않는다.
+  const inc = t.club ? Math.max(1, t.club.history?.at(-1)?.income || 0) : 0;
+  const fin = t.club && inc > 1 ? (t.club.cash - (t.club.loans || []).reduce((a, l) => a + (l.balance || 0), 0)) / inc : null;
+  const youthOwner = ['youth', 'long_term'].includes(t.club?.owner?.type);
+  const both = (f) => ranks.length === 2 && ranks.every(f);
+  const years = state.year - t.strategySince;
   let next = null;
-  if (t.strategy === 'rebuild') {
-    if (ovrRank <= Math.ceil(n / 2) || state.year - t.strategySince >= 5) next = 'balanced';
-  } else if (ranks.length === 2 && ranks.every(r => r > n - 3) && age >= 29.5) next = 'rebuild';
-  else if (t.strategy === 'balanced' && ranks.length === 2 && ranks.every(r => r <= 3)) next = 'contend';
+  if (fin != null && fin < -0.15 && t.strategy !== 'frugal') next = 'frugal'; // 적자·부채 누적 → 긴축
+  else if (t.strategy === 'frugal') {
+    if (fin == null || fin >= 0.2) next = both(r => r <= Math.ceil(n / 2)) ? 'contend' : 'balanced';
+  } else if (t.strategy === 'develop') {
+    if (ovrRank <= Math.ceil(n / 2) || both(r => r <= Math.ceil(n / 2)) || years >= 6) next = 'balanced';
+  } else if (t.strategy === 'rebuild') {
+    if (ovrRank <= Math.ceil(n / 2) || years >= 5) next = youthOwner && ovrRank > Math.ceil(n / 2) ? 'develop' : 'balanced';
+  } else if (both(r => r > n - 3) && age >= 29.5) next = 'rebuild';
+  else if (t.strategy === 'balanced' && both(r => r <= 3)) next = 'contend';
+  else if (t.strategy === 'contend' && both(r => r > Math.ceil(n / 2))) next = youthOwner && age < 28 ? 'develop' : 'balanced';
   if (!next || next === t.strategy) return null;
   (t.strategyHistory ||= []).push({ year: state.year, from: t.strategy, to: next });
   if (t.strategyHistory.length > 10) t.strategyHistory.shift();
@@ -322,7 +335,7 @@ export function reviewStrategy(state, t) {
   news(state, `${t.name}, 구단 운영 방향을 '${STRATEGY_KO[next] || next}'(으)로 전환`, t.id);
   return next;
 }
-const STRATEGY_KO = { rebuild: '리빌딩', balanced: '균형', contend: '윈나우' };
+const STRATEGY_KO = { rebuild: '리빌딩', balanced: '균형', contend: '윈나우', develop: '육성', frugal: '긴축' };
 
 /**
  * AI 오프시즌 선수단 정리: (보유 한도 - 입단 예정 신인 - 여유 3명)까지 가치가 낮은 선수부터 정리.
