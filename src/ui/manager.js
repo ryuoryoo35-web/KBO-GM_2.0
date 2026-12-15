@@ -232,7 +232,7 @@ export function render(s, view, params) {
   if (ui.route !== route) { ui.route = route; ui.result = null; if (sub !== 'staff') ui.market = null; }
   const t = userTeam(s);
   if (!s.people || !t.club) return '<div class="card error">이 세이브에는 감독·코치 데이터가 없습니다. 저장 후 다시 불러오면 자동으로 변환됩니다.</div>';
-  return `<section class="card"><h2>감독·전술</h2>${tabs(sub)}</section>${VIEWS[sub](s)}`;
+  return `<nav class="subnav" aria-label="감독·전술 화면">${tabs(sub)}</nav>${VIEWS[sub](s)}`;
 }
 
 function run(fn, ok) {

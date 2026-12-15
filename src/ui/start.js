@@ -11,7 +11,7 @@ export function render() {
   return `<div class="start">
     <header class="start-hero">
       <h1>KBO GM <span>2.0</span></h1>
-      <p>한국 프로야구 구단 운영 시뮬레이션 · 개발 버전 v0.7.0</p>
+      <p>한국 프로야구 구단 운영 시뮬레이션 · 개발 버전 v0.8.0</p>
     </header>
     <section class="card">
       <h2>이어하기</h2>

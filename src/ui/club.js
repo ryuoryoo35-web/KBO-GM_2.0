@@ -14,7 +14,7 @@ import { financeSummary, totalPayroll } from '../engines/contracts.js';
 import { getStadium } from '../data/stadiums.js';
 import { standings } from '../core/season.js';
 
-const TABS = [['dash', '재정 대시보드'], ['ledger', '수입·지출 내역'], ['budget', '예산 관리'], ['sponsor', '스폰서'], ['facility', '시설'], ['owner', '구단주·팬'], ['staff', '코칭스태프'], ['rules', '재정 규칙']];
+const TABS = [['dash', '재정 대시보드'], ['ledger', '수입·지출 내역'], ['budget', '예산 관리'], ['sponsor', '스폰서'], ['ticket', '입장권'], ['facility', '시설'], ['owner', '구단주·팬'], ['staff', '코칭스태프'], ['rules', '재정 규칙']];
 const CAT = { ...INCOME_CATS, ...EXPENSE_CATS, ...FLOW_CATS };
 const ui = { result: null, route: null, ledgerYear: null, preview: null };
 const won = v => (v < 0 ? `<span class="neg">-${money(Math.abs(Math.round(v)))}</span>` : money(Math.round(v)));
@@ -22,8 +22,10 @@ const pct = v => `${Math.round(v * 100)}%`;
 const resultBox = () => (ui.result ? `<div class="card ${ui.result.ok ? '' : 'error'}"><b>${esc(ui.result.title)}</b>${ui.result.lines?.length ? `<ul class="list">${ui.result.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}</div>` : '');
 const tabs = a => `<div class="tabs">${TABS.map(([k, l]) => `<a href="#/club/${k}" class="${k === a ? 'on' : ''}">${l}</a>`).join('')}</div>`;
 
-function warnings(s, t) {
+/** 재정 경고 문구(대시보드·알림에서도 사용) */
+export function financeWarnings(s, t) {
   const c = t.club;
+  if (!c) return [];
   const w = [];
   if (c.cash < 0) w.push('현금이 마이너스입니다. 영입·시설 투자가 제한되고 구단주·스폰서 신뢰도가 떨어집니다. 대출·예산 축소·선수 정리로 대응하세요.');
   const bs = budgetStatus(s, t);
@@ -31,7 +33,28 @@ function warnings(s, t) {
   if (debtOf(t) > creditLimit(s, t) * 0.8) w.push('부채가 신용 한도의 80%를 넘었습니다.');
   if (c.owner.gmStatus === 'warning') w.push('구단주가 단장 해임을 경고했습니다(신뢰도 25 미만). 2년 연속 신뢰도 12 미만이면 해임됩니다.');
   if (s.gmFired?.teamId === t.id) w.push(`${s.gmFired.year}시즌 종료 후 구단주가 단장 해임을 통보했습니다. (기록에 남으며, 게임은 계속 진행할 수 있습니다)`);
-  return w.length ? `<div class="card error"><b>재정 경고</b><ul class="list">${w.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
+  return w;
+}
+function warnings(s, t) {
+  const w = financeWarnings(s, t);
+  return w.length ? `<div class="notice neg" role="alert"><div><b>재정 경고</b><ul class="list">${w.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></div>` : '';
+}
+
+function ticketCard(s) {
+  const t = userTeam(s), c = t.club;
+  const fc = [0.85, 1, 1.15].map(m => ticketForecast(s, t, Math.round(c.ticket.price * m / 100) * 100));
+  return `<div class="card"><h3>입장권 가격</h3>
+      <p>현재 평균 입장권 가격 <b>${c.ticket.price.toLocaleString()}원</b> (설정 범위 ${fr(s, 'ticket.minPrice').toLocaleString()}~${fr(s, 'ticket.maxPrice').toLocaleString()}원)</p>
+      ${table(['가격', '예상 평균 관중', '점유율', '경기당 입장 수입', '72경기 환산'], fc.map(f => [`${f.price.toLocaleString()}원`, f.attendance.toLocaleString(), pct(f.occupancy), money(f.perGame), money(f.season)]))}
+      <form id="priceForm" class="form"><label>새 가격(원) <input name="price" type="number" step="500" value="${c.ticket.price}"></label><button class="btn small primary">가격 변경</button></form>
+      <p class="muted small">관중 수요는 성적·최근 10경기·순위·라이벌전·상대 인기·스타 선수·요일·공휴일·날씨·팬 만족도·인기도·홈구장 시설·마케팅·가격에 따라 정해지고 구장 수용 인원을 넘지 않습니다. 예상치는 평일·주말 평균 조건 기준입니다. 기준 가격보다 많이 비싸면 팬 만족도가 서서히 떨어집니다.</p></div>`;
+}
+function ticketView(s) {
+  const t = userTeam(s), c = t.club;
+  const ss = c.season?.year === s.year ? c.season : null;
+  const hist = c.history.slice(-8).reverse().map(h => [h.year, `${(h.ticketPrice ?? 0).toLocaleString()}원`, h.avgAttendance.toLocaleString(), pct(h.occupancy), h.sellouts]);
+  return `<div class="grid2">${ticketCard(s)}<div class="card"><h3>올 시즌 관중</h3>${ss?.homeGames ? `<div class="kpis"><div class="kpi"><span>홈 경기</span><b>${ss.homeGames}</b></div><div class="kpi"><span>평균 관중</span><b>${Math.round(ss.attendance / ss.homeGames).toLocaleString()}</b></div><div class="kpi"><span>입장 수입</span><b>${money(Math.round(t.club.books?.[fiscalYear(s)]?.in?.ticket ?? 0))}</b></div></div>` : '<p class="muted">올 시즌 홈 경기가 아직 없습니다.</p>'}
+    <h3>시즌별 관중</h3>${hist.length ? table(['연도', '입장권', '평균 관중', '점유율', '매진'], hist) : '<p class="muted">첫 시즌이 끝나면 기록됩니다.</p>'}</div></div>${resultBox()}`;
 }
 
 // ---------------- 1. 재정 대시보드 ----------------
@@ -60,11 +83,7 @@ function dashView(s) {
       <div class="kpi"><span>팬 만족도 · 인기도</span><b>${Math.round(c.fanSatisfaction)} · ${Math.round(c.popularity)}</b><small>구단주 신뢰 ${c.owner.trust} (${esc(GM_STATUS_KO[c.owner.gmStatus])})</small></div>
     </div></div>
   <div class="grid2">
-    <div class="card"><h3>입장권 가격</h3>
-      <p>현재 평균 입장권 가격 <b>${c.ticket.price.toLocaleString()}원</b> (설정 범위 ${fr(s, 'ticket.minPrice').toLocaleString()}~${fr(s, 'ticket.maxPrice').toLocaleString()}원)</p>
-      ${table(['가격', '예상 평균 관중', '점유율', '경기당 입장 수입', '72경기 환산'], fc.map(f => [`${f.price.toLocaleString()}원`, f.attendance.toLocaleString(), pct(f.occupancy), money(f.perGame), money(f.season)]))}
-      <form id="priceForm" class="form"><label>새 가격(원) <input name="price" type="number" step="500" value="${c.ticket.price}"></label><button class="btn small primary">가격 변경</button></form>
-      <p class="muted small">관중 수요는 성적·최근 10경기·순위·라이벌전·상대 인기·스타 선수·요일·공휴일·날씨·팬 만족도·인기도·홈구장 시설·마케팅·가격에 따라 정해지고 구장 수용 인원을 넘지 않습니다. 예상치는 평일·주말 평균 조건 기준입니다. 기준 가격보다 많이 비싸면 팬 만족도가 서서히 떨어집니다.</p></div>
+    ${ticketCard(s)}
     <div class="card"><h3>대출</h3>
       ${loans.length ? table(['번호', '종류', '원금', '잔액', '연 이율', '기간', '월 이자', ''], loans) : '<p class="muted">대출이 없습니다.</p>'}
       <form id="loanForm" class="form"><label>대출 금액(만원) <input name="amount" type="number" step="10000" value="100000"></label><button class="btn small">대출 받기 (연 ${(fr(s, 'debt.bankRate') * 100).toFixed(1)}%, ${fr(s, 'debt.termYears')}년 분할 상환)</button></form>
@@ -172,7 +191,7 @@ function facilityView(s) {
 }
 
 // ---------------- 6. 구단주 · 팬 ----------------
-function goalValue(s, t, g) {
+export function goalValue(s, t, g) {
   const y = fiscalYear(s);
   const st = s.phase === 'regular' ? standings(s) : null;
   const rank = st ? st.findIndex(r => r.team.id === t.id) + 1 : null;
@@ -222,7 +241,7 @@ function staffView(s) {
     const cands = staffCandidates(s, t, role).map(q => `<button class="btn small ghost" data-hire="${role}|${esc(q.id)}" title="${q.endYear - q.startYear + 1}년 계약">${esc(q.name)} ${q.rating} · ${money(q.salary)}</button>`).join(' ');
     return [esc(STAFF_ROLES[role].label), x ? esc(x.name) : '-', x?.rating ?? '-', x ? money(x.salary) : '-', x ? `${x.startYear}~${x.endYear}` : '-', `<button class="btn small" data-renew="${role}">2년 재계약</button>`, cands];
   });
-  const hist = c.staffHistory.slice(-30).reverse().map(h => [h.year, esc(STAFF_ROLES[h.role]?.label || h.role), esc(h.name), h.rating, money(h.salary), esc(h.event), h.severance ? money(h.severance) : '-']);
+  const hist = c.staffHistory.slice(-30).reverse().map(h => [h.year, esc(STAFF_ROLES[h.role]?.label || h.role), esc(h.name), h.rating ?? '-', h.salary != null ? money(h.salary) : '-', esc(h.event), h.severance ? money(h.severance) : '-']);
   return `<div class="card"><h2>코칭스태프</h2>
     <p><a class="btn small" href="#/manager/staff">감독·전술 → 코칭스태프(능력·성향·후보·해임·성장 효과)</a></p>
     <div class="kpis"><div class="kpi"><span>인건비(보조 인력 포함)</span><b>${money(staffPayroll(t))}</b><small>코칭스태프 예산 ${money(b?.coaching || 0)}</small></div>
@@ -250,14 +269,14 @@ function rulesView(s) {
     ${table(['항목', '현재 값', '구분', '변경', '설명'], rows)}</div>${resultBox()}`;
 }
 
-const VIEWS = { rules: rulesView, dash: dashView, ledger: ledgerView, budget: budgetView, sponsor: sponsorView, facility: facilityView, owner: ownerView, staff: staffView };
+const VIEWS = { rules: rulesView, dash: dashView, ticket: ticketView, ledger: ledgerView, budget: budgetView, sponsor: sponsorView, facility: facilityView, owner: ownerView, staff: staffView };
 
 export function render(s, view, params) {
   const sub = VIEWS[params[0]] ? params[0] : 'dash';
   const route = params.join('/');
   if (ui.route !== route) { ui.route = route; ui.result = null; if (sub !== 'budget') ui.preview = null; }
   if (!userTeam(s).club) return '<div class="card error">이 세이브에는 구단 재정 데이터가 없습니다. 저장 후 다시 불러오면 자동으로 변환됩니다.</div>';
-  return `<section class="card"><h2>구단 운영</h2>${tabs(sub)}</section>${VIEWS[sub](s)}`;
+  return `<nav class="subnav" aria-label="구단 운영 화면">${tabs(sub)}</nav>${VIEWS[sub](s)}`;
 }
 
 function run(fn, ok) {

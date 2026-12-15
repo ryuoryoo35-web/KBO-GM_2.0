@@ -358,7 +358,7 @@ export function valueScore(state, id, lg) {
   return v / 10;
 }
 
-function leagueContext(state) {
+export function leagueContext(state) {
   const t = { ab: 0, bb: 0, ibb: 0, hbp: 0, h: 0, d2: 0, d3: 0, hr: 0, sf: 0 }, pit = { er: 0, outs: 0 };
   for (const s of Object.values(state.seasonStats)) { addInto(t, { ab: s.bat.ab, bb: s.bat.bb, ibb: s.bat.ibb, hbp: s.bat.hbp, h: s.bat.h, d2: s.bat.d2, d3: s.bat.d3, hr: s.bat.hr, sf: s.bat.sf }); pit.er += s.pit.er; pit.outs += s.pit.outs; }
   const woba = (0.69 * (t.bb - t.ibb) + 0.72 * t.hbp + 0.88 * (t.h - t.d2 - t.d3 - t.hr) + 1.25 * t.d2 + 1.58 * t.d3 + 2.03 * t.hr) / Math.max(1, t.ab + t.bb - t.ibb + t.sf + t.hbp);
