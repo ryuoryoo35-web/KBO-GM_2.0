@@ -2,6 +2,7 @@
 // 흐름: 정규시즌(일별 연봉 지급·등록일수·웨이버) → 시즌 종료(옵션·샐러리캡 정산, FA 일수 인정)
 //       → 오프시즌 개장(계약 만료·FA 공시·외국인 후보) → 시장 진행(일 단위, AI도 같은 규칙으로 행동) → 다음 시즌.
 // 프런트 오피스 난수는 경기 난수(state.rngState)와 분리된 별도 스트림(state.foRngState)을 쓴다 → 경기 결과 재현성 유지.
+import { humanGM } from './control.js';
 import { createRng, clamp } from './rng.js';
 import { DEFAULT_RULES, ruleValue } from '../data/league-rules.js';
 import {
@@ -13,10 +14,11 @@ import { makePrefs, playerAsk, respondToOffer, chooseOffer, offerUtility, offerV
 import { playerTradeValue, validateTrade, evaluateTrade, counterProposal, executeTrade, findAiTrade, movePlayer, tradeWindowOpen, recordStint } from '../engines/trade.js';
 import { buildForeignPool, canAddForeign, foreignSlots, scoutedOvr, usdToManwon, validateForeignOffer, generateForeignCandidate } from '../engines/foreign.js';
 import { autoAssignSquads } from '../engines/ai.js';
-import { developPlayer } from '../engines/development.js';
+import { developPlayer, shouldRetire } from '../engines/development.js';
 import { toDate } from './calendar.js';
 import { clubOnTx } from './club.js';
 import { recordMove } from './league-history.js';
+import { perceivedPotential } from '../engines/scouting.js';
 
 const TEAM_CITY_BIAS = 0.6;
 export const STRATEGY_FA = {
@@ -177,7 +179,9 @@ export function openOffseason(state) {
   for (const id of prevFree) {
     const p = state.players[id];
     developPlayer(rng, p, { playing: 0.1 });
-    if (p.age >= 35 || p.ovr < 40) { p.retired = true; p.retiredYear = year; state.history.retired.push({ id, name: p.name, year, teamId: p.lastTeamId || null, age: p.age }); continue; }
+    // v0.9: 일괄 기준(35세·OVR 40) 대신 은퇴 확률(나이·기량·미계약 기간·성향)
+    if (shouldRetire(rng, p, { free: true, unsignedYears: p.unsignedYears || 0, playing: 0 })) { p.retired = true; p.retiredYear = year; state.history.retired.push({ id, name: p.name, year, teamId: p.lastTeamId || null, age: p.age }); continue; }
+    p.unsignedYears = (p.unsignedYears || 0) + 1;
     m.freeAgents.push(id);
   }
   // 만료 계약 처리
@@ -214,7 +218,7 @@ function releaseToMarket(state, p, t, how) {
 function handleForeignExpiry(state, rng, p, c, t) {
   const m = state.market;
   closeContract(state, c, 'expired', '계약 만료');
-  if (t.id === state.userTeamId) {
+  if (humanGM(state, t.id)) {
     // 사용자 구단: 재계약 여부를 협상 화면에서 결정 (미결정 시 시장 종료 때 재계약하지 않음)
     const ask = playerAsk(state, p, t.id, 'foreign');
     ask.aav = Math.max(ask.aav, roundMoney(salaryIn(c, state.year) * (1 + 0.1 + perfScore(state, p) * 0.15)));
@@ -261,7 +265,7 @@ function handleFaEligible(state, rng, p, c, t) {
 function handleReserveExpiry(state, rng, p, c, t, { faEligibleStay = false } = {}) {
   const m = state.market;
   // 재계약 대상 아님(비텐더): 저능력·고연차 선수는 AI가 재계약하지 않고 방출
-  if (t.id !== state.userTeamId && p.ovr < 42 && p.age >= 27 && t.roster.length > 50) {
+  if (!humanGM(state, t.id) && p.ovr < 42 && p.age >= 27 && t.roster.length > 50) {
     closeContract(state, c, 'expired', '재계약 포기');
     releaseToMarket(state, p, t, '재계약 포기');
     m.freeAgents.push(p.id);
@@ -271,7 +275,7 @@ function handleReserveExpiry(state, rng, p, c, t, { faEligibleStay = false } = {
   const ask = playerAsk(state, p, t.id, 'renewal');
   const neg = { kind: 'renewal', teamId: t.id, ask, patience: p.prefs?.patience ?? 4, round: 0, log: [], status: 'open', faEligibleStay, expiredContract: c.id };
   closeContract(state, c, 'expired', '계약 만료 → 재계약 협상');
-  if (t.id === state.userTeamId) { m.negotiations[p.id] = neg; m.renewals.push(p.id); return; }
+  if (humanGM(state, t.id)) { m.negotiations[p.id] = neg; m.renewals.push(p.id); return; }
   // AI 구단도 같은 협상 규칙: 구단 기준안 제시 → 선수 반응 → 역제안 수용 (최대 4라운드)
   let offer = { years: 1, aav: roundMoney(Math.max(minSalary(state), ask.aav * clamp(rng.normal(0.95, 0.03), 0.88, 1.0))) };
   for (let i = 0; i < 4; i++) {
@@ -310,7 +314,7 @@ export function advanceOffseasonDay(state) {
   const rng = frontRng(state);
   m.day += 1; off.day = m.day;
   const events = [];
-  const order = state.teams.filter(t => t.id !== state.userTeamId).sort(() => rng.next() - 0.5);
+  const order = state.teams.filter(t => !humanGM(state, t.id)).sort(() => rng.next() - 0.5);
   for (const t of order) {
     if (m.day <= off.days - 3) aiFaBids(state, rng, t);
     if (m.day >= 2) aiForeignBids(state, rng, t);
@@ -339,7 +343,7 @@ export function advanceOffseasonDay(state) {
     decideMarketPlayer(state, rng, id, st);
   }
   processWaivers(state);
-  for (const t of state.teams) if (t.id !== state.userTeamId) aiRosterUpkeep(state, t);
+  for (const t of state.teams) if (!humanGM(state, t.id)) aiRosterUpkeep(state, t);
   saveRng(state, rng);
   if (m.day >= off.days) finishOffseason(state);
   return { day: m.day, events };
@@ -410,6 +414,7 @@ function signFromMarket(state, p, offer, st) {
   m.signedBy[t.id] = (m.signedBy[t.id] || 0) + (kind === 'fa' ? 1 : 0);
   st.open = false; st.signedWith = t.id;
   m.fa = m.fa.filter(x => x !== p.id); m.freeAgents = m.freeAgents.filter(x => x !== p.id);
+  delete p.unsignedYears;
   m.foreignPool = m.foreignPool.filter(x => x !== p.id);
   delete m.offers[p.id];
   autoAssignSquads(t, state.players);
@@ -505,7 +510,7 @@ function aiFaBids(state, rng, t) {
     if ((m.offers[id] || []).some(o => o.teamId === t.id)) continue;
     const p = state.players[id];
     const gain = p.ovr - positionBar(state, t, p);
-    const young = p.age <= 27 && (p.potential - p.ovr) >= 6;
+    const young = p.age <= 27 && (perceivedPotential(state, t.id, p) - p.ovr) >= 6;
     if (gain <= 1 && !((t.strategy === 'develop' || t.strategy === 'rebuild') && young)) continue;
     if ((t.strategy === 'rebuild' || t.strategy === 'develop') && p.age >= 31) continue;
     if (t.strategy === 'frugal' && st.ask.aav > 20000) continue;
@@ -587,7 +592,7 @@ function aiInSeasonForeign(state) {
   const rng = frontRng(state);
   const limit = rulesOf(state).foreign.replacementsPerYear;
   for (const t of state.teams) {
-    if (t.id === state.userTeamId || (m.foreignReplacements[t.id] || 0) >= limit) continue;
+    if (humanGM(state, t.id) || (m.foreignReplacements[t.id] || 0) >= limit) continue;
     const hurt = t.roster.map(id => state.players[id]).find(p => p.foreign && p.injury && p.injury.days > 50);
     if (!hurt) continue;
     const pool = m.foreignPool.map(id => state.players[id]).filter(p => p && !p.teamId && p.asia === hurt.asia && p.isPitcher === hurt.isPitcher);
@@ -692,7 +697,7 @@ export function processWaivers(state) {
     let claimer = null;
     for (const tid of waiverOrder(state, w.from)) {
       const t = team(state, tid);
-      if (tid === state.userTeamId ? w.claims.includes(tid) && t.roster.length < ruleValue(rulesOf(state).rosterMax) && (!p.foreign || canAddForeign(state, tid, p)) : aiWantsClaim(state, t, p, w)) { claimer = t; break; }
+      if (humanGM(state, tid) ? w.claims.includes(tid) && t.roster.length < ruleValue(rulesOf(state).rosterMax) && (!p.foreign || canAddForeign(state, tid, p)) : aiWantsClaim(state, t, p, w)) { claimer = t; break; }
     }
     const from = team(state, w.from);
     if (claimer) {
