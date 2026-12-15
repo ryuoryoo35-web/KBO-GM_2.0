@@ -5,6 +5,7 @@ import { calcOvr, POS_KO } from './player.js';
 import { hash01 } from './amateur.js';
 import { facilityTrainMult } from './finance.js';
 import { coachGrowthContext } from '../core/coaching.js';
+import { perceivedPotential } from './scouting.js';
 
 export const HITTER_PROGRAMS = ['balanced', 'batting', 'power', 'discipline', 'defense', 'running'];
 export const PITCHER_PROGRAMS = ['balanced', 'velocity', 'stuff', 'command', 'breaking', 'stamina'];
@@ -212,7 +213,8 @@ export function aiDevelopmentPlan(state, team) {
     p.focusDev = false;
   }
   // 집중 육성: 잠재력-현재 차이가 크고 젊은 상위 3명
-  const prospects = players.filter(p => p.age <= 24 && p.potential - p.ovr >= 6).sort((a, b) => (b.potential * 1.2 - b.age) - (a.potential * 1.2 - a.age));
+  const pp = p => perceivedPotential(state, team.id, p); // v0.9: 숨은 잠재력 대신 구단이 아는 추정치
+  const prospects = players.filter(p => p.age <= 24 && pp(p) - p.ovr >= 6).sort((a, b) => (pp(b) * 1.2 - b.age) - (pp(a) * 1.2 - a.age));
   for (const p of prospects.slice(0, 3)) p.focusDev = true;
   // 포지션 전환: 같은 포지션에 더 나은 선수가 2명 이상 있어 막힌 젊은 선수 → 팀에 부족한 포지션으로 (구단당 연 1명)
   const hitters = players.filter(p => !p.isPitcher);

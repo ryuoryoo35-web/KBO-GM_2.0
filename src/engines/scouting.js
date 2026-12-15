@@ -10,6 +10,7 @@ import { REGIONS, AMATEUR_TYPES, DEV_TYPES } from '../data/amateur.js';
 import { hashNormal, hash01, ratingOf, entryType, eligibility, HIT_POT_KEYS, PIT_POT_KEYS } from './amateur.js';
 import { charge } from './contracts.js';
 import { scoutMult, discoveryMult } from '../core/club.js';
+import { stableKey } from './player.js';
 
 export const SCOUT_LEVELS = ['미발견', '기본 정보', '관찰', '집중 관찰', '정밀 분석'];
 // 단계별 오차 표준편차(능력치 단위): cur 현재 능력, pot 잠재 능력
@@ -99,6 +100,21 @@ export function estimate(state, team, p, level = null) {
   const growth = lv >= 2 ? Math.round(clamp(growthTrue + z('growth') * (lv >= 4 ? 4 : lv === 3 ? 7 : 11) * f('potential'), 1, 99)) : null;
   const devTypeSeen = lv >= 4 || (lv >= 3 && hash01(p.scoutSeed, teamKey, 'dt') < 0.6) ? p.devType : null;
   return { level: lv, ovr, potential, cur, pot, injuryRisk, growth, devType: devTypeSeen, uncertainty: sd.pot * f('potential') };
+}
+
+/**
+ * v0.9: 구단이 "아는" 잠재력 — AI 판단(트레이드·방출·육성·FA)과 화면 정렬에 숨은 실제 잠재력 대신 쓴다.
+ * estimate() 의 잠재력 계산과 같은 식·같은 해시 오차(구단별로 고정, 난수 소모 없음):
+ * 자기 구단 선수는 3단계(가까이서 지켜봄), 다른 구단·FA 선수는 그 구단의 조사 단계(최소 2단계) 정확도.
+ * 현재 능력(OVR)은 경기 기록으로 드러나므로 그대로 쓴다.
+ */
+export function perceivedPotential(state, teamId, p) {
+  if (p.potential == null) return p.ovr;
+  const team = teamId ? state.teams.find(t => t.id === teamId) : null;
+  const lv = team && p.teamId === teamId ? Math.max(3, levelOf(team, p.id)) : Math.max(2, team ? levelOf(team, p.id) : 2);
+  const tSd = p.amateur ? (AMATEUR_TYPES[p.amateur.amateurCareerType]?.scoutSd ?? 1) : 1;
+  const sd = LEVEL_SD[lv].pot * tSd * (team ? skillFactor(scoutSkill(team, 'potential')) * scoutMult(team, state) : 1);
+  return Math.round(clamp(Math.max(p.ovr, p.potential + hashNormal(stableKey(p), team?.id || 'LEAGUE', 'pot') * sd), 20, 99));
 }
 
 export const gradeOf = v => (v >= 75 ? 'S' : v >= 68 ? 'A' : v >= 61 ? 'B' : v >= 54 ? 'C' : 'D');

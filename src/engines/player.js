@@ -29,6 +29,9 @@ export function newPlayerId(rng) {
   return `p${Date.now().toString(36).slice(-4)}${idCounter.toString(36)}${rng.int(0, 46655).toString(36)}`;
 }
 
+/** 해시용 결정적 선수 키: 선수 id는 생성 시각을 포함하므로 재현성이 필요한 판단에는 쓰지 않는다. */
+export const stableKey = p => p.scoutSeed ?? `${p.name}:${p.heightCm}:${p.bats}${p.throws}:${p.pos}`;
+
 export function makeName(rng, used, foreign = false) {
   for (let i = 0; i < 50; i++) {
     const n = foreign ? rng.pick(FOREIGN_NAMES) : rng.pick(FAMILY_NAMES) + rng.pick(GIVEN_NAMES);

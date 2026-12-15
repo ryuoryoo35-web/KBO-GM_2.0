@@ -8,6 +8,7 @@ import { autoAssignSquads } from './ai.js';
 import { ruleValue } from '../data/league-rules.js';
 import { pickValue, draftRules } from './draft.js';
 import { recordMove } from '../core/league-history.js';
+import { perceivedPotential } from './scouting.js';
 
 // 전략별 가중치: now(즉시 전력), future(미래 가치), money(잔여 계약 부담에 대한 민감도)
 export const STRATEGY_WEIGHTS = {
@@ -44,7 +45,7 @@ export function playerTradeValue(state, p, teamId, opts = {}) {
   const perf = perfScore(state, p);
   const now = curve(p.ovr + perf * 2);
   const youth = p.age <= 22 ? 0.8 : p.age <= 25 ? 0.6 : p.age <= 27 ? 0.3 : 0;
-  const peak = p.ovr + Math.max(0, (p.potential ?? p.ovr) - p.ovr) * youth - Math.max(0, p.age - 30) * 1.5;
+  const peak = p.ovr + Math.max(0, perceivedPotential(state, teamId, p) - p.ovr) * youth - Math.max(0, p.age - 30) * 1.5;
   const future = curve(peak);
   let v = (w.now * now + w.future * future) * (SCARCITY[p.pos] ?? 1);
   if (p.age >= 33) v *= team?.strategy === 'contend' ? 0.9 : 0.7;
