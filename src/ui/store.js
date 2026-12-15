@@ -76,11 +76,6 @@ export function userPlaysNext(s) {
   if (s.phase === 'postseason') { const se = s.postseason?.series[s.postseason.round]; return !!se && !s.postseason.champion && (se.high === s.userTeamId || se.low === s.userTeamId); }
   return false;
 }
-/** 진행할 날의 날짜 라벨 */
-export function nextDateOf(s) {
-  if (s.phase === 'regular') return s.schedule[s.dayIndex]?.date || null;
-  return null;
-}
 
 function pushEvent(type, level, text, link = null, date = null) {
   const s = store.state;
@@ -240,7 +235,6 @@ export async function advance(n = 1) {
   const r = await run(n === 1 ? 'day' : n === 7 ? 'week' : n === 30 ? 'month' : 'end');
   return r.results || [];
 }
-export async function advanceToEnd() { const r = await run('end'); return r.results || []; }
 
 export function nextSeason() {
   startNextSeason(store.state);
@@ -256,12 +250,3 @@ export function act(fn) {
   return r;
 }
 
-/** 오프시즌 시장 n일 진행 (끝까지 진행하면 시장 마감) */
-export function advanceOffseason(n = 1) {
-  const s = store.state;
-  if (!s || s.phase !== 'offseason' || store.busy) return;
-  if (n === Infinity) finishOffseason(s);
-  else for (let i = 0; i < n && s.offseason && !s.offseason.done; i++) advanceOffseasonDay(s);
-  autosave();
-  emit();
-}

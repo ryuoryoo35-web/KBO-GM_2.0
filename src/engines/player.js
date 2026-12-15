@@ -9,9 +9,7 @@ export const POS_KO = { SP: '선발', RP: '구원', CL: '마무리', C: '포수'
 /** 구종: FB 직구, SL 슬라이더, CB 커브, CH 체인지업, FO 포크볼, OT 기타 변화구(커터·싱커·투심 등) */
 export const PITCH_KO = { FB: '직구', SL: '슬라이더', CB: '커브', CH: '체인지업', FO: '포크볼', OT: '기타' };
 export const OTHER_PITCH_NAMES = ['커터', '싱커', '투심', '스플리터', '너클커브'];
-export const BATTING_STYLES = ['컨택형', '파워형', '균형형', '선구형', '스피드형'];
 export const BAT_DIRECTIONS = { pull: '당겨치기', center: '중앙', spray: '밀어치기·확산' };
-export const INJURY_PARTS = ['근육', '햄스트링', '어깨', '팔꿈치', '손목', '허리', '발목', '무릎'];
 
 const POS_DEF_WEIGHT = { C: 0.30, SS: 0.28, '2B': 0.22, CF: 0.22, '3B': 0.18, RF: 0.12, LF: 0.10, '1B': 0.06, DH: 0 };
 const POS_NEIGHBORS = {
@@ -256,4 +254,3 @@ export function upgradePlayerToV2(p) {
   return p;
 }
 
-export function ageLabel(p) { return `${p.age}세`; }

@@ -291,4 +291,3 @@ export function budgetUsage(state, team, year) {
     operations: (o.front || 0) + (o.travel || 0) + (o.lodging || 0) + (o.meals || 0) + (o.training || 0) + (o.equipment || 0) + (o.medical || 0) + (o.stadium || 0) + (o.misc || 0) + (o.facilityMaint || 0) + (o.interest || 0)
   };
 }
-export const BUDGET_ITEMS = BUDGET_KEYS;

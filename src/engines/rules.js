@@ -60,13 +60,6 @@ export function isSaveSituation(lead, runnersOn) {
   return lead >= 1 && (lead <= 3 || lead <= runnersOn + 2);
 }
 
-/** 루 상태 라벨 */
-export function basesLabel(bases) {
-  const on = [0, 1, 2].filter(i => bases[i]).map(i => i + 1);
-  if (!on.length) return '주자 없음';
-  if (on.length === 3) return '만루';
-  return on.map(x => `${x}`).join('·') + '루';
-}
 
 /** 공식 규칙 검사: 한 루에 주자 1명, 같은 선수 중복 없음 */
 export function validBases(bases) {

@@ -29,17 +29,6 @@ export function makePrefs(rng, p, homeCity) {
     patience: rng.int(3, 5) - (p.personality === '예민' || p.personality === '까다로움' ? 1 : 0)
   };
 }
-/** rng 없이 결정적으로 선호 생성 (세이브 마이그레이션용) */
-export function prefsFromHash(p, homeCity) {
-  const h = [...String(p.id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 11);
-  const base = PERSONALITY_PREFS[p.personality] || PERSONALITY_PREFS['평범'];
-  const j = k => 0.85 + ((h >> k) % 31) / 100;
-  return {
-    money: round2(base.money * j(1)), security: round2(base.security * j(3)), winning: round2(base.winning * j(5)),
-    playing: round2(base.playing * j(7)), loyalty: round2(base.loyalty * j(9)), region: round2(((h >> 11) % 100) / 100), homeCity,
-    wantsMarket: (h >> 13) % 100 < 40, patience: 3 + ((h >> 15) % 3)
-  };
-}
 const round2 = v => Math.round(v * 100) / 100;
 
 // ---------------- 팀 상황 ----------------
@@ -219,8 +208,3 @@ export function chooseOffer(state, p, offers, ask, { day = 0, kind = 'fa' } = {}
   return null;
 }
 
-/** 구단 재정 여유로 감당 가능한지 (AI·사용자 공통 검증) */
-export function affordable(state, teamId, aav, signingBonus = 0) {
-  const f = financeSummary(state, teamId);
-  return f.available >= aav + signingBonus;
-}
