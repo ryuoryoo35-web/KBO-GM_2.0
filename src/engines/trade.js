@@ -7,6 +7,7 @@ import { emptyBatStats, emptyPitStats } from './player.js';
 import { autoAssignSquads } from './ai.js';
 import { ruleValue } from '../data/league-rules.js';
 import { pickValue, draftRules } from './draft.js';
+import { recordMove } from '../core/league-history.js';
 
 // 전략별 가중치: now(즉시 전력), future(미래 가치), money(잔여 계약 부담에 대한 민감도)
 export const STRATEGY_WEIGHTS = {
@@ -244,6 +245,7 @@ export function executeTrade(state, deal, { date = null } = {}) {
   const rec = { id: `T${(state.seq.trade = (state.seq?.trade || 0) + 1)}`, year: state.year, date, phase: state.phase, a: deal.a, b: deal.b, aGives: deal.aGives.slice(), bGives: deal.bGives.slice(), names: Object.fromEntries([...deal.aGives, ...deal.bGives].map(id => [id, state.players[id].name])) };
   if (deal.aPicks?.length || deal.bPicks?.length) { rec.aPicks = (deal.aPicks || []).slice(); rec.bPicks = (deal.bPicks || []).slice(); }
   (state.tradeHistory ||= []).push(rec);
+  recordMove(state, 'trade', { teamId: deal.a, otherTeamId: deal.b, aGives: deal.aGives, bGives: deal.bGives, aPicks: deal.aPicks, bPicks: deal.bPicks, tradeId: rec.id }); // v0.7: 영구 이적 역사
   return rec;
 }
 

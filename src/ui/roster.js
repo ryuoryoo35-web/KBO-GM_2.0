@@ -104,10 +104,10 @@ function playerView(s, params) {
   const injHist = (p.injuryHistory || []).slice(0, 8);
   const subPos = (p.field.subPositions || []).filter(x => POS_KO[x]).map(x => POS_KO[x]).join(', ');
   return `<section class="card player-head" style="--c1:${esc(t?.colors[0] || '#333')};--c2:${esc(t?.colors[1] || '#666')}">
-    <div><h2>${esc(p.name)} ${p.retired ? '<span class="tag">은퇴</span>' : ''}</h2>
+    <div><h2>${esc(p.name)} ${p.retired ? '<span class="tag">은퇴</span>' : ''}${p.hof ? ` <span class="tag hof">명예의 전당 ${p.hof.year}</span>` : ''}</h2>
       <p>${t ? teamChip(t, false) : ''} · ${esc(POS_KO[p.pos])} · ${p.age}세 · ${hand(p)} · ${esc(p.nationality)}${p.foreign ? ' (외국인)' : ''}</p>
       <p class="muted">성격: ${esc(p.personality)}${p.foreign ? '' : ` · 학력 ${esc(educationLabel(p))}`} · 1군 경력 ${p.serviceYears}년 · 연봉 ${money(p.salary)} · 부상 위험 ${p.injuryProne >= 65 ? '높음' : p.injuryProne <= 35 ? '낮음' : '보통'}</p>
-      <p class="muted">${p.heightCm}cm · ${p.weightKg}kg · 성장 단계: ${esc(growthStage(p.age))} · 컨디션 ${Math.round(p.condition ?? 100)} · 피로도 ${Math.round(p.fatigue || 0)} · 사기 ${Math.round(p.morale ?? 70)}</p>
+      <p class="muted">${p.heightCm}cm · ${p.weightKg}kg ${p.retired ? ` · ${p.retiredYear ?? ''} 은퇴` : ` · 성장 단계: ${esc(growthStage(p.age))} · 컨디션 ${Math.round(p.condition ?? 100)} · 피로도 ${Math.round(p.fatigue || 0)} · 사기 ${Math.round(p.morale ?? 70)}`}</p>
       ${p.isPitcher
         ? `<p class="muted">직구 평균 ${p.pitch.velocity}km/h · ${p.pitch.gbTend > 8 ? '땅볼형' : p.pitch.gbTend < -8 ? '뜬공형' : '균형형'} · 한계 투구수 약 ${pitchLimit(p, p.pos === 'SP')}구</p>`
         : `<p class="muted">타격 유형: ${esc(p.bat.style || '-')} · 타구 방향: ${esc(BAT_DIRECTIONS[p.bat.direction] || '-')}${subPos ? ` · 보조 포지션: ${esc(subPos)}` : ''}</p>`}

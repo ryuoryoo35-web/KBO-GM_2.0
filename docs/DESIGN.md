@@ -128,6 +128,12 @@ state = {
 - `core/manager-ops.js`: 사용자 명령(전술·프리셋·사용자 전술·라인업·투수 보직·다음 선발)
 - 세이브 v8: `MIGRATIONS[7]`이 기존 코치 계약(능력·연봉·기간)과 투수 교체 성향(hook)을 인물·전술로 옮긴다
 
+## 4-6. 리그 역사·기록 (v0.7)
+- `state.history`: `seasons`(시즌 요약 + v0.7 `regularChampion`·`regManager`·`champManager`·`runnerUp`·`names`·`awardTeams`), `retired`, `moves`(이적·계약 영구 기록), `hof`(`members`·`ballot`·`votes[연도]`)
+- `core/league-history.js`: `recordMove`, `enrichSeason`/`backfillSeason`, 집계(`yearlyRecords`·`teamTitleCounts`·`playerAwardHistory`·`managerHistory`), 명예의 전당(`HOF_RULES`·`hofScore`·`hofVote`, 해시 기반 결정적 투표), `compactArchive`(은퇴 다음 시즌 선수·2시즌 지난 계약 정리). 시즌 마감·다음 시즌 시작 때 `historyOffseason` 호출(같은 해 두 번 투표하지 않음)
+- `storage/pack.js`: 저장 직전 은퇴 선수 기록의 0 항목 제거, 불러올 때 복원(무손실)
+- 세이브 v9: `MIGRATIONS[8]`이 시즌 기록 보충·이적 기록 복원·압축 적용
+
 ## 5. 시즌
 
 - 일정: 라운드로빈 6사이클(3연전 4번 + 2연전 2번) → 팀당 144경기, 팀 간 16경기(홈 8·원정 8). 월요일 휴식, 7월 올스타 휴식.
@@ -156,6 +162,6 @@ state = {
 | 5 | 구단 운영 | 대부분 — v0.3 계약·FA·트레이드·외국인·연봉·샐러리캡, v0.4 드래프트·스카우팅·신인 계약·1·2군 등록/말소, v0.5 재정·관중·스폰서·시설·코칭스태프·구단주·팬. 남은 것: 좌석 등급별 가격, 단장 해임 후 흐름 |
 | 6 | 감독·전술 | v0.6 완료 — 감독·코치 인물·성향·능력, 전술 23항목·프리셋, 자동/수동 라인업·보직, 경기 중 직접 지휘, 선수단 분위기 (`docs/V0.6_REPORT.md`) |
 | 7 | AI 구단 | 일부 — 라인업·로테이션·불펜·부상 대응 AI. 남은 것: 영입·방출·트레이드·전략 차별화 |
-| 8 | 시즌·역사 | 일부 — 포스트시즌·시상·역대 우승·통산 순위·은퇴 기록. 남은 것: 명예의 전당, 단일 시즌 기록, 팀 역대 기록 |
+| 8 | 시즌·역사 | 대부분 — 포스트시즌·시상·통산 순위·은퇴 기록, v0.7 연도별 기록실·구단별 우승·수상/감독 경력·이적·계약 역사·명예의 전당·은퇴 데이터 압축 (`docs/V0.7_REPORT.md`). 남은 것: 단일 시즌 최고 기록, 구단별 역대 기록 화면 |
 | 9 | 테스트·밸런싱 | 진행 중 — 규칙 불변식 테스트, 10시즌 장기 검증(`docs/BALANCE_REPORT.md`). 남은 것: 후반 시즌 공격력 상승 추세, 블론세이브 빈도 보정 |
 | 10 | 배포 | 미진행 — GitHub Pages 워크플로 (저장소가 비공개라 Pages 사용 조건 확인 필요) |

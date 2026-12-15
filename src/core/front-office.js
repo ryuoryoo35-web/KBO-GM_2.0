@@ -16,6 +16,7 @@ import { autoAssignSquads } from '../engines/ai.js';
 import { developPlayer } from '../engines/development.js';
 import { toDate } from './calendar.js';
 import { clubOnTx } from './club.js';
+import { recordMove } from './league-history.js';
 
 const TEAM_CITY_BIAS = 0.6;
 export const STRATEGY_FA = {
@@ -286,6 +287,7 @@ function handleReserveExpiry(state, rng, p, c, t, { faEligibleStay = false } = {
 function signRenewal(state, p, teamId, offer, neg, note) {
   const type = offer.years > 1 ? 'multi' : 'salary';
   createContract(state, { playerId: p.id, teamId, type, years: offer.years, aav: offer.aav, signingBonus: offer.signingBonus || 0, options: offer.options, incentives: offer.incentives, origin: 'renewal', note });
+  if (offer.years > 1) recordMove(state, 'extension', { pid: p.id, teamId, years: offer.years, aav: offer.aav, bonus: offer.signingBonus || 0, total: offer.aav * offer.years + (offer.signingBonus || 0) }); // v0.7: 대형 다년 재계약 영구 기록
   if (offer.signingBonus) charge(state, teamId, 'bonus', offer.signingBonus, `${p.name} 계약금`);
   neg.status = 'signed';
   p.satisfaction = Math.round(clamp((p.satisfaction ?? 60) + 3, 0, 100));
@@ -412,6 +414,7 @@ function signFromMarket(state, p, offer, st) {
   delete m.offers[p.id];
   autoAssignSquads(t, state.players);
   logTx(state, kind === 'fa' ? 'fa-sign' : kind === 'foreign' ? 'foreign-sign' : 'free-sign', { teamId: t.id, otherTeamId: st.prevTeam || null, pids: [p.id], note, amount: offer.aav * offer.years + (offer.signingBonus || 0) });
+  recordMove(state, kind === 'fa' ? 'fa' : kind === 'foreign' ? 'foreign' : 'free', { pid: p.id, teamId: t.id, fromTeamId: st.prevTeam || null, years: offer.years, aav: offer.aav, bonus: offer.signingBonus || 0, total: offer.aav * offer.years + (offer.signingBonus || 0), grade: kind === 'fa' ? st.grade : null, usd: offer.usd || null }); // v0.7: 영구 이적 역사
   if (t.id === state.userTeamId || offer.aav >= 20000 || kind === 'fa') news(state, `[${kind === 'fa' ? 'FA' : kind === 'foreign' ? '외국인' : '영입'}] ${t.short}, ${p.name} 영입 — ${note}`, t.id);
 }
 
