@@ -17,7 +17,7 @@ export function fr(state, path) {
 /** 경제 지수: 샐러리캡 인상률의 60%만큼 리그 수입 기준액(중계권·스폰서·모기업 지원)이 오른다 (기준 2027 = 1, 게임 가정) */
 export function econIndex(state, year) {
   const r = state?.rules?.salaryCap ? state.rules : DEFAULT_RULES;
-  return 1 + (capFor(r, year) / capFor(r, 2027) - 1) * 0.6;
+  return 1 + (capFor(r, year) / capFor(r, 2027) - 1) * fr(state, 'econ.growthShare');
 }
 
 // ---------------- 장부 ----------------
@@ -75,32 +75,34 @@ export function splitInt(total, n, k) { return int(total * (k + 1) / n) - int(to
 // ---------------- 시설 ----------------
 export function facilityLevel(team, key) { return team?.club?.facilities?.[key] ?? 3; }
 /** 레벨 L 로 올리는 비용(현재 L-1) */
-export function upgradeCost(key, toLevel) { return FACILITY_TYPES[key].cost[toLevel] ?? Infinity; }
-export function maintenanceOf(team) { return FACILITY_KEYS.reduce((a, k) => a + (FACILITY_TYPES[k].maint[facilityLevel(team, k)] || 0), 0); }
+export function upgradeCost(key, toLevel, state = null) { const c = FACILITY_TYPES[key].cost[toLevel]; return c == null ? Infinity : int(c * fr(state, 'facilities.costScale')); }
+export function maintenanceOf(team, state = null) { return int(FACILITY_KEYS.reduce((a, k) => a + (FACILITY_TYPES[k].maint[facilityLevel(team, k)] || 0), 0) * fr(state, 'facilities.maintScale')); }
 /** 시설 효과(기준 레벨 3 = 1.0) — 실제 성장·부상·스카우팅·관중 계산에 쓰인다 */
+const E = (state, k) => fr(state, 'facilities.effects')[k];
+const lv3 = (t, key) => facilityLevel(t, key) - 3;
 export const facilityEffects = {
-  attendance: t => 1 + 0.045 * (facilityLevel(t, 'stadium') - 3),
-  priceTolerance: t => 1 - 0.06 * (facilityLevel(t, 'stadium') - 3),          // 가격 탄력성 배율
-  merch: t => 1 + 0.03 * (facilityLevel(t, 'stadium') - 3),
-  trainAll: t => 1 + 0.025 * (facilityLevel(t, 'indoor') - 3),
-  trainField: t => 1 + 0.04 * (facilityLevel(t, 'outdoor') - 3),             // 수비·주루 프로그램
-  trainPhysical: t => 1 + 0.04 * (facilityLevel(t, 'weight') - 3),           // 파워·구속·체력 프로그램
-  injuryRisk: t => 1 - 0.025 * (facilityLevel(t, 'weight') - 3) - 0.03 * (facilityLevel(t, 'medical') - 3),
-  healSpeed: t => 1 + 0.06 * (facilityLevel(t, 'medical') - 3),
-  farmGrowth: t => 1 + 0.04 * (facilityLevel(t, 'farm') - 3),
-  analysisError: t => 1 - 0.08 * (facilityLevel(t, 'data') - 3),             // 정밀 분석·외국인 평가 오차 배율
-  scoutError: t => 1 - 0.07 * (facilityLevel(t, 'scout') - 3),               // 아마추어 평가 오차 배율
-  discovery: t => 1 + 0.12 * (facilityLevel(t, 'scout') - 3)
+  attendance: (t, s) => 1 + E(s, 'attendance') * lv3(t, 'stadium'),
+  priceTolerance: (t, s) => 1 - E(s, 'priceTolerance') * lv3(t, 'stadium'),      // 가격 탄력성 배율
+  merch: (t, s) => 1 + E(s, 'merch') * lv3(t, 'stadium'),
+  trainAll: (t, s) => 1 + E(s, 'trainAll') * lv3(t, 'indoor'),
+  trainField: (t, s) => 1 + E(s, 'trainField') * lv3(t, 'outdoor'),             // 수비·주루 프로그램
+  trainPhysical: (t, s) => 1 + E(s, 'trainPhysical') * lv3(t, 'weight'),         // 파워·구속·체력 프로그램
+  injuryRisk: (t, s) => 1 - E(s, 'injuryWeight') * lv3(t, 'weight') - E(s, 'injuryMedical') * lv3(t, 'medical'),
+  healSpeed: (t, s) => 1 + E(s, 'healSpeed') * lv3(t, 'medical'),
+  farmGrowth: (t, s) => 1 + E(s, 'farmGrowth') * lv3(t, 'farm'),
+  analysisError: (t, s) => 1 - E(s, 'analysisError') * lv3(t, 'data'),           // 정밀 분석·외국인 평가 오차 배율
+  scoutError: (t, s) => 1 - E(s, 'scoutError') * lv3(t, 'scout'),               // 아마추어 평가 오차 배율
+  discovery: (t, s) => 1 + E(s, 'discovery') * lv3(t, 'scout')
 };
 const FIELD_PROGRAMS = new Set(['defense', 'running']);
 const PHYSICAL_PROGRAMS = new Set(['power', 'velocity', 'stamina']);
 /** 시설·육성 예산에 따른 훈련 효율 배율 (training.devContext 에서 사용) */
 export function facilityTrainMult(state, team, p) {
   if (!team?.club) return 1;
-  let m = facilityEffects.trainAll(team);
-  if (FIELD_PROGRAMS.has(p.training)) m *= facilityEffects.trainField(team);
-  if (PHYSICAL_PROGRAMS.has(p.training)) m *= facilityEffects.trainPhysical(team);
-  if (p.squad !== '1군' || team.devRoster?.includes(p.id)) m *= facilityEffects.farmGrowth(team);
+  let m = facilityEffects.trainAll(team, state);
+  if (FIELD_PROGRAMS.has(p.training)) m *= facilityEffects.trainField(team, state);
+  if (PHYSICAL_PROGRAMS.has(p.training)) m *= facilityEffects.trainPhysical(team, state);
+  if (p.squad !== '1군' || team.devRoster?.includes(p.id)) m *= facilityEffects.farmGrowth(team, state);
   m *= developmentInvestMult(state, team);
   return clamp(m, 0.7, 1.4);
 }
@@ -114,7 +116,8 @@ export function developmentInvestMult(state, team) {
   // 시즌 도중이면 남은 일정에 계획된 지출까지 포함해 연간 기준으로 환산
   const n = state.schedule?.length || 144;
   const prog = state.phase === 'regular' ? Math.max(0.05, (state.dayIndex || 0) / n) : 1;
-  return clamp(1 + 0.08 * (spent / prog / ref - 1), 0.92, 1.08);
+  const k = fr(state, 'facilities.developmentEffect');
+  return clamp(1 + k * (spent / prog / ref - 1), 1 - k, 1 + k);
 }
 
 // ---------------- 인기·팬 ----------------
@@ -155,30 +158,32 @@ export function computeAttendance(state, home, away, { date, weather = null, pri
   const p = price ?? c.ticket.price;
   const base = fr(state, 'ticket.baseOccupancy');
   const ref = fr(state, 'ticket.basePrice');
+  const A = k => fr(state, `attendance.${k}`);
   const f = {};
-  f.popularity = 0.55 + c.popularity / 100 * 0.9;                       // 30 → 0.82, 70 → 1.18
-  f.satisfaction = 0.8 + c.fanSatisfaction / 100 * 0.4;                 // 0.8 ~ 1.2
-  f.record = 0.85 + winPctOf(home.record) * 0.3;                        // 승률
+  // 각 요인은 평균 조건(인기·만족 50, 승률 .500 등)에서 1.0
+  f.popularity = 1 + (c.popularity - 50) / 100 * A('popularityWeight');
+  f.satisfaction = 1 + (c.fanSatisfaction - 50) / 100 * A('satisfactionWeight');
+  f.record = 1 + (winPctOf(home.record) - 0.5) * A('recordWeight');
   const l10 = (home.record.last10 || []).filter(x => x === 'W').length;
-  f.last10 = (home.record.last10 || []).length >= 5 ? 0.94 + l10 * 0.012 : 1;
+  f.last10 = (home.record.last10 || []).length >= 5 ? 1 + (l10 - 5) * A('last10Step') : 1;
   const rank = rankOf(state, home.id);
-  f.rank = (home.record.w + home.record.l) >= 20 ? 1.06 - (rank - 1) * 0.012 : 1;
-  f.rival = isRival(home.id, away.id) ? 1.1 : 1;
-  f.opponent = 0.9 + (away.club?.popularity ?? 50) / 100 * 0.2;
-  f.stars = 0.95 + (starPower(state, home) * 0.7 + starPower(state, away) * 0.3) / 100 * 0.2;
+  f.rank = (home.record.w + home.record.l) >= 20 ? 1 + (6 - rank) * A('rankStep') : 1;
+  f.rival = isRival(home.id, away.id) ? A('rivalMult') : 1;
+  f.opponent = 1 + ((away.club?.popularity ?? 50) - 50) / 100 * A('opponentWeight');
+  f.stars = 1 + ((starPower(state, home) * 0.7 + starPower(state, away) * 0.3) - 25) / 100 * A('starWeight');
   const wd = new Date(`${date}T00:00:00Z`).getUTCDay();
   f.weekday = (fr(state, 'ticket.weekday') || {})[wd] ?? 1;
   f.holiday = (fr(state, 'ticket.holidays') || []).includes(date.slice(5)) ? fr(state, 'ticket.holidayMult') : 1;
   f.weather = !weather || weather.desc === '돔' ? 1 : (weather.desc === '흐림' ? 0.95 : 1) * (weather.temp < 8 ? 0.82 : weather.temp < 12 ? 0.92 : weather.temp > 31 ? 0.94 : 1);
-  f.facility = facilityEffects.attendance(home);
+  f.facility = facilityEffects.attendance(home, state);
   f.marketing = 1 + clamp((c.marketingPower ?? 0) / 100, -0.05, 0.08);
-  const el = fr(state, 'ticket.elasticity') * facilityEffects.priceTolerance(home);
+  const el = fr(state, 'ticket.elasticity') * facilityEffects.priceTolerance(home, state);
   f.price = Math.pow(Math.max(0.2, p / ref), -el);
-  f.market = 1 + (c.market - 1) * 0.5;
-  if (postseason) f.postseason = 2.2;
+  f.market = 1 + (c.market - 1) * A('marketWeight');
+  if (postseason) f.postseason = A('postseasonDemand');
   let demand = capacity * base;
   for (const v of Object.values(f)) demand *= v;
-  demand *= 1 + hashNoise(`${state.year}|${date}|${home.id}|${away.id}`) * 0.1;
+  demand *= 1 + hashNoise(`${state.year}|${date}|${home.id}|${away.id}`) * A('noise');
   const attendance = Math.max(0, Math.min(capacity, int(demand)));
   return { attendance, capacity, demand: int(demand), price: p, factors: f };
 }
@@ -189,14 +194,14 @@ export const ticketRevenue = (attendance, price) => int(attendance * price / 100
 /** 홈경기 1경기당 상품 판매(만원): 관중·구단 인기·팬 만족·성적·스타·마케팅·구장 시설 */
 export function merchPerGame(state, team, attendance) {
   const c = team.club;
-  const perFan = 2400 * (0.6 + c.popularity / 100 * 0.8) * (0.8 + c.fanSatisfaction / 100 * 0.4) * (0.9 + winPctOf(team.record) * 0.2) * facilityEffects.merch(team) * (1 + clamp((c.marketingPower ?? 0) / 120, -0.05, 0.1));
-  const starItems = starPower(state, team) * 30; // 선수 개인 상품(만원/경기): 스타가 떠나거나 은퇴하면 감소
+  const perFan = fr(state, 'merch.perFan') * (0.6 + c.popularity / 100 * 0.8) * (0.8 + c.fanSatisfaction / 100 * 0.4) * (0.9 + winPctOf(team.record) * 0.2) * facilityEffects.merch(team, state) * (1 + clamp((c.marketingPower ?? 0) / 120, -0.05, 0.1));
+  const starItems = starPower(state, team) * fr(state, 'merch.starPerPoint'); // 선수 개인 상품(만원/경기): 스타가 떠나거나 은퇴하면 감소
   return int(attendance * perFan / 10000 + starItems);
 }
 /** 비경기일 온라인·매장 상품 판매(만원/월) */
 export function merchMonthly(state, team) {
   const c = team.club;
-  return int(14000 * c.market * (0.5 + c.popularity / 100) * (0.85 + c.fanSatisfaction / 100 * 0.3) + starPower(state, team) * 120);
+  return int(fr(state, 'merch.monthlyBase') * c.market * (0.5 + c.popularity / 100) * (0.85 + c.fanSatisfaction / 100 * 0.3) + starPower(state, team) * fr(state, 'merch.starMonthly'));
 }
 
 // ---------------- 스폰서 ----------------
@@ -243,7 +248,7 @@ export const travelCost = (state, fromCity, toCity) => int(cityKm(fromCity, toCi
 export function dailyTeamCosts(state, team) {
   const n = team.roster.length + (team.devRoster?.length || 0);
   const injured = team.roster.filter(id => state.players[id]?.injury).length;
-  const healMult = 1 / facilityEffects.healSpeed(team); // 의료 시설이 좋으면 재활 기간이 짧아 비용도 감소
+  const healMult = 1 / facilityEffects.healSpeed(team, state); // 의료 시설이 좋으면 재활 기간이 짧아 비용도 감소
   return {
     meals: int(n * fr(state, 'operations.mealsPerPlayerDay')),
     training: int(fr(state, 'operations.trainingPerDay')),
@@ -256,8 +261,9 @@ export function debtOf(team) { return (team.club?.loans || []).reduce((a, l) => 
 /** 신용 한도: 인기·시장·구단주 신뢰·최근 매출 기반 (만원) */
 export function creditLimit(state, team) {
   const c = team.club;
+  const k = fr(state, 'credit');
   const lastIncome = c.history?.at?.(-1)?.income ?? 4500000;
-  return int(lastIncome * (0.25 + c.popularity / 100 * 0.15 + (c.owner?.trust ?? 50) / 100 * 0.15));
+  return int(lastIncome * (k.base + c.popularity / 100 * k.popularity + (c.owner?.trust ?? 50) / 100 * k.trust));
 }
 export const monthlyInterest = loan => int(loan.balance * loan.rate / 12);
 /** 영입 가능 자금: 현금 + 남은 신용 한도 - 최소 보유 현금(직전 시즌 매출 × 비율). 구단 재정 데이터가 없으면 제한 없음 */

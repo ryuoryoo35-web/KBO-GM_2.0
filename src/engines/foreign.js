@@ -76,13 +76,13 @@ export function scoutLevel(state, p, teamId) {
 /** 구단이 인식하는 능력(OVR 추정치와 범위) */
 export function scoutedOvr(state, p, teamId) {
   const lv = scoutLevel(state, p, teamId);
-  const sd = SCOUT_SD[lv] * analysisMult(state.teams.find(t => t.id === teamId)); // v0.5: 데이터 분석 시설·팀장
+  const sd = SCOUT_SD[lv] * analysisMult(state.teams.find(t => t.id === teamId), state); // v0.5: 데이터 분석 시설·팀장
   const est = Math.round(p.ovr + hashNoise(`${p.scoutSeed ?? p.id}|${teamId}`) * sd);
   return { level: lv, est, lo: est - Math.round(sd * 1.3), hi: est + Math.round(sd * 1.3), exact: sd === 0 };
 }
 /** 개별 능력치 추정 (스카우팅 화면) */
 export function scoutedRating(state, p, teamId, key, value) {
-  const sd = SCOUT_SD[scoutLevel(state, p, teamId)] * analysisMult(state.teams.find(t => t.id === teamId));
+  const sd = SCOUT_SD[scoutLevel(state, p, teamId)] * analysisMult(state.teams.find(t => t.id === teamId), state);
   return Math.round(clamp(value + hashNoise(`${p.scoutSeed ?? p.id}|${teamId}|${key}`) * sd, 20, 99));
 }
 

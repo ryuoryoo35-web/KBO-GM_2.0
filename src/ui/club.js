@@ -5,7 +5,7 @@ import { userTeam, getTeam } from '../core/game-state.js';
 import { act } from './store.js';
 import {
   BUDGET_KEYS, BUDGET_KO, FACILITY_TYPES, FACILITY_KEYS, OWNER_TYPES, INCOME_CATS, EXPENSE_CATS, STAFF_ROLES, STAFF_KEYS, OWNER_GOAL_KO, GM_STATUS_KO,
-  budgetOf, budgetStatus, ownerCeiling, ownerPlayerBudget, setBudget, projectPnL, setTicketPrice, ticketForecast, takeLoan, repayLoan, acceptSponsor, declineSponsor,
+  financeRuleRows, setFinanceRule, resetFinanceRules, budgetOf, budgetStatus, ownerCeiling, ownerPlayerBudget, setBudget, projectPnL, setTicketPrice, ticketForecast, takeLoan, repayLoan, acceptSponsor, declineSponsor,
   sponsorIncome, facilityUpgradeCheck, upgradeFacility, holdFanEvent, staffCandidates, hireStaff, renewStaff, staffPayroll, spendingRoom, defaultBudget
 } from '../core/club.js';
 import { fiscalYear, profitOf, sumObj, debtOf, creditLimit, monthlyInterest, maintenanceOf, upgradeCost, fr, starPower } from '../engines/finance.js';
@@ -14,7 +14,7 @@ import { financeSummary, totalPayroll } from '../engines/contracts.js';
 import { getStadium } from '../data/stadiums.js';
 import { standings } from '../core/season.js';
 
-const TABS = [['dash', '재정 대시보드'], ['ledger', '수입·지출 내역'], ['budget', '예산 관리'], ['sponsor', '스폰서'], ['facility', '시설'], ['owner', '구단주·팬'], ['staff', '코칭스태프']];
+const TABS = [['dash', '재정 대시보드'], ['ledger', '수입·지출 내역'], ['budget', '예산 관리'], ['sponsor', '스폰서'], ['facility', '시설'], ['owner', '구단주·팬'], ['staff', '코칭스태프'], ['rules', '재정 규칙']];
 const CAT = { ...INCOME_CATS, ...EXPENSE_CATS, ...FLOW_CATS };
 const ui = { result: null, route: null, ledgerYear: null, preview: null };
 const won = v => (v < 0 ? `<span class="neg">-${money(Math.abs(Math.round(v)))}</span>` : money(Math.round(v)));
@@ -155,7 +155,7 @@ function facilityView(s) {
     const lv = c.facilities[k];
     const chk = facilityUpgradeCheck(s, t, k);
     const p = proj.find(x => x.key === k);
-    return [esc(def.label), `${lv}/5${p ? ` → ${p.to} <small class="muted">(공사 중)</small>` : ''}`, esc(def.effect), money(def.maint[lv]), lv < 5 ? money(upgradeCost(k, lv + 1)) : '-',
+    return [esc(def.label), `${lv}/5${p ? ` → ${p.to} <small class="muted">(공사 중)</small>` : ''}`, esc(def.effect), money(Math.round(def.maint[lv] * fr(s, 'facilities.maintScale'))), lv < 5 ? money(upgradeCost(k, lv + 1, s)) : '-',
       lv < 5 && !p ? (chk.ok ? `<button class="btn small primary" data-upgrade="${k}">업그레이드</button>` : `<span class="muted small">${esc(chk.reason)}</span>`) : '-'];
   });
   const hist = c.facilityHistory.slice(-30).reverse().map(h => [h.year, esc(FACILITY_TYPES[h.key].label), `${h.from}→${h.to}`, esc(h.event), money(h.cost)]);
@@ -163,7 +163,7 @@ function facilityView(s) {
   const b = budgetOf(t, y);
   const used = c.books[y]?.out?.facilityInvest || 0;
   return `<div class="card"><h2>시설</h2>
-    <div class="kpis"><div class="kpi"><span>연간 유지비</span><b>${money(maintenanceOf(t))}</b><small>레벨이 높을수록 증가</small></div>
+    <div class="kpis"><div class="kpi"><span>연간 유지비</span><b>${money(maintenanceOf(t, s))}</b><small>레벨이 높을수록 증가</small></div>
     <div class="kpi"><span>시설 투자 예산</span><b>${money(b?.facilities || 0)}</b><small>집행 ${money(used)}</small></div></div>
     ${table(['시설', '레벨', '효과', '연 유지비', '다음 단계 비용', ''], rows)}
     <p class="muted small">공사비는 즉시 지출되고 효과는 다음 시즌 개막부터 적용됩니다. 실제 연결: 실내 연습장 → 전체 훈련 효율, 야외 훈련장 → 수비·주루 훈련, 웨이트 → 파워·구속·체력 훈련과 부상 위험, 재활·의료 → 부상 회복 속도·부상 위험, 2군 시설 → 2군·육성 선수 성장, 데이터 분석 → 외국인 선수 평가 오차, 스카우트 시설 → 아마추어 평가 오차·지역 스카우팅 발견 확률, 홈구장 → 관중 수요·가격 저항·상품 판매. 레벨 3이 기준(효과 배율 1.0)입니다.</p></div>
@@ -233,7 +233,23 @@ function staffView(s) {
   <p class="muted small">출처: ${esc(Object.values(FINANCE_SOURCES).map(x => x.split(':')[0]).join(' · '))} — 확인된 수치는 포스트시즌 배당 비율뿐이며, 나머지 금액은 게임 기본값입니다.</p>`;
 }
 
-const VIEWS = { dash: dashView, ledger: ledgerView, budget: budgetView, sponsor: sponsorView, facility: facilityView, owner: ownerView, staff: staffView };
+// ---------------- 8. 재정 규칙(설정값) ----------------
+function rulesView(s) {
+  const rows = financeRuleRows(s).map(r => {
+    const num = typeof r.value === 'number';
+    const val = num ? r.value.toLocaleString() : esc(Array.isArray(r.value) ? r.value.join(', ') : JSON.stringify(r.value));
+    const edit = r.verified ? '<span class="muted small">확인된 규정(고정)</span>' : num ? `<input class="rule" data-path="${esc(r.path)}" type="number" step="any" value="${r.value}">` : '<span class="muted small">목록 값</span>';
+    const note = esc(r.note || (r.source ? FINANCE_SOURCES[r.source]?.split(':')[0] : ''));
+    return [`<code>${esc(r.path)}</code>`, val, r.verified ? '<b>확인</b>' : '게임 기본값', edit, `<div class="small" style="white-space:normal;text-align:left;min-width:280px;max-width:520px">${note}</div>`];
+  });
+  return `<div class="card"><h2>재정 규칙 (설정값)</h2>
+    <p class="small">실제 KBO 자료로 확인한 값은 <b>확인</b>으로 표시하고 고정합니다. 확인하지 못한 수익 구조·비용·계수는 모두 이 설정값으로 계산되며, 바꾸면 이 세이브의 다음 계산부터 바로 적용됩니다(코드 수정 없이 경제 밸런스 조정 가능). 시설별 공사비·유지비 기준표는 배율(<code>facilities.costScale</code>·<code>maintScale</code>)로 조정합니다.</p>
+    <p class="muted small">출처: ${esc(Object.values(FINANCE_SOURCES).map(x => x.split(':')[0]).join(' · '))}</p>
+    <div class="row"><button class="btn small primary" data-act="saveRules">변경 저장</button><button class="btn small ghost" data-act="resetRules">기본값으로 되돌리기</button></div>
+    ${table(['항목', '현재 값', '구분', '변경', '설명'], rows)}</div>${resultBox()}`;
+}
+
+const VIEWS = { rules: rulesView, dash: dashView, ledger: ledgerView, budget: budgetView, sponsor: sponsorView, facility: facilityView, owner: ownerView, staff: staffView };
 
 export function render(s, view, params) {
   const sub = VIEWS[params[0]] ? params[0] : 'dash';
@@ -275,6 +291,15 @@ export function bind(root, s) {
   on('[data-event]', 'click', el => run(st => holdFanEvent(st, me, el.dataset.event), x => `팬 이벤트 개최 — 만족도 +${x.effect.toFixed(1)}`));
   on('[data-renew]', 'click', el => run(st => renewStaff(st, me, el.dataset.renew, 2), x => `${x.name} 재계약 (~${x.endYear})`));
   on('[data-hire]', 'click', el => { const [role, id] = el.dataset.hire.split('|'); run(st => hireStaff(st, me, role, id), x => `${STAFF_ROLES[role].label} ${x.name} 선임`); });
+  on('[data-act="saveRules"]', 'click', () => {
+    const changed = [...root.querySelectorAll('input.rule')].filter(i => Number(i.value) !== Number(i.defaultValue));
+    act(st => {
+      const errs = [];
+      for (const i of changed) { try { setFinanceRule(st, i.dataset.path, i.value); } catch (e) { errs.push(`${i.dataset.path}: ${e.message}`); } }
+      ui.result = errs.length ? { ok: false, title: '일부 값을 바꾸지 못했습니다', lines: errs } : { ok: true, title: `재정 규칙 ${changed.length}개를 바꿨습니다.`, lines: [] };
+    });
+  });
+  on('[data-act="resetRules"]', 'click', () => run(st => resetFinanceRules(st), () => '재정 규칙을 기본값으로 되돌렸습니다.'));
   if (ui.result?.ok) toast(ui.result.title);
 }
 export { getTeam, totalPayroll };

@@ -27,7 +27,9 @@ export const STAFF_ROLES = {
   trainer: { label: '트레이너 팀장', base: 7000 }
 };
 export const STAFF_KEYS = Object.keys(STAFF_ROLES);
-const STAFF_BASE_SUM = Object.values(STAFF_ROLES).reduce((a, r) => a + r.base, 0);
+/** 보직 기준 연봉(설정값 staffSalary.base) */
+const roleBase = (state, role) => fr(state, 'staffSalary.base')[role] ?? STAFF_ROLES[role].base;
+const staffBaseSum = state => STAFF_KEYS.reduce((a, r) => a + roleBase(state, r), 0);
 export const OWNER_GOAL_KO = {
   rank: '정규시즌 순위', postseason: '포스트시즌 진출', champion: '한국시리즈 우승', profit: '흑자 운영', payroll: '선수단 예산 준수',
   prospects: '유망주 1군 기용', attendance: '관중 증가', deficit: '적자 축소'
@@ -42,7 +44,7 @@ function h01(...parts) {
   return (h >>> 0) / 4294967296;
 }
 const pickH = (arr, ...k) => arr[Math.floor(h01(...k) * arr.length) % arr.length];
-const staffSalary = (role, rating) => roundMoney(STAFF_ROLES[role].base * Math.pow(2, (rating - 50) / 15));
+const staffSalary = (role, rating, state = null) => roundMoney(roleBase(state, role) * Math.pow(2, (rating - 50) / fr(state, 'staffSalary.doublingPoints')));
 const winPct = r => (r.w + r.l ? r.w / (r.w + r.l) : 0.5);
 
 // ---------------- 초기화 ----------------
@@ -53,7 +55,7 @@ function makeStaff(state, t, role, rating, year, { years = null } = {}) {
   return {
     id: `ST-${t.id}-${role}-${year}-${Math.floor(h01(t.id, role, year, rating) * 1e6)}`,
     role, name: pickH(FAMILY_NAMES, t.id, role, year, 'f') + pickH(GIVEN_NAMES, t.id, role, year, 'g'),
-    rating: Math.round(rating), salary: staffSalary(role, rating), startYear: year,
+    rating: Math.round(rating), salary: staffSalary(role, rating, state), startYear: year,
     endYear: year + (years ?? 1 + Math.floor(h01(t.id, role, year, 'y') * 3)) - 1
   };
 }
@@ -135,13 +137,13 @@ export function syncLegacyFacilities(t) {
 export const staffOf = (t, role) => t.club?.staff.find(s => s.role === role) || null;
 const staffRating = (t, role) => staffOf(t, role)?.rating ?? 50;
 /** 트레이너 팀장 + 의료 시설: 부상 위험 배율 / 회복 속도 배율 */
-export const injuryMult = t => (t?.club ? clamp(facilityEffects.injuryRisk(t) * (1 - (staffRating(t, 'trainer') - 50) * 0.003), 0.7, 1.3) : 1);
-export const healMult = t => (t?.club ? clamp(facilityEffects.healSpeed(t) * (1 + (staffRating(t, 'trainer') - 50) * 0.003), 0.75, 1.3) : 1);
+export const injuryMult = (t, state = null) => (t?.club ? clamp(facilityEffects.injuryRisk(t, state) * (1 - (staffRating(t, 'trainer') - 50) * 0.003), 0.7, 1.3) : 1);
+export const healMult = (t, state = null) => (t?.club ? clamp(facilityEffects.healSpeed(t, state) * (1 + (staffRating(t, 'trainer') - 50) * 0.003), 0.75, 1.3) : 1);
 /** 데이터 분석 시설 + 데이터 팀장: 외국인·정밀 분석 오차 배율 */
-export const analysisMult = t => (t?.club ? clamp(facilityEffects.analysisError(t) * (1 - (staffRating(t, 'data') - 50) * 0.004), 0.6, 1.4) : 1);
+export const analysisMult = (t, state = null) => (t?.club ? clamp(facilityEffects.analysisError(t, state) * (1 - (staffRating(t, 'data') - 50) * 0.004), 0.6, 1.4) : 1);
 /** 스카우트 시설 + 스카우트 팀장: 아마추어 평가 오차 배율 / 지역 발견 배율 */
-export const scoutMult = t => (t?.club ? clamp(facilityEffects.scoutError(t) * (1 - (staffRating(t, 'scout') - 50) * 0.004), 0.6, 1.4) : 1);
-export const discoveryMult = t => (t?.club ? clamp(facilityEffects.discovery(t) * (1 + (staffRating(t, 'scout') - 50) * 0.004), 0.6, 1.5) : 1);
+export const scoutMult = (t, state = null) => (t?.club ? clamp(facilityEffects.scoutError(t, state) * (1 - (staffRating(t, 'scout') - 50) * 0.004), 0.6, 1.4) : 1);
+export const discoveryMult = (t, state = null) => (t?.club ? clamp(facilityEffects.discovery(t, state) * (1 + (staffRating(t, 'scout') - 50) * 0.004), 0.6, 1.5) : 1);
 
 // ---------------- 예산 ----------------
 const MEAN_SPLIT = (() => { const o = {}; for (const k of BUDGET_KEYS) o[k] = Object.values(OWNER_TYPES).reduce((a, x) => a + x.split[k], 0) / Object.keys(OWNER_TYPES).length; return o; })();
@@ -177,12 +179,12 @@ export function defaultBudget(state, t, year, { first = !t.club.history.length }
     // 이미 계약된 연봉은 줄일 수 없으므로 선수단 예산은 최소한 확정 연봉 총액(+1%)으로 잡는다
     player: Math.max(ownerPlayerBudget(state, t, year, { first }), roundMoney(totalPayroll(state, t.id, year) * 1.01)),
     // 코칭스태프 예산: 보직별 기준 연봉 합 × 재정 규모 × 구단주 성향(현재 인건비를 무조건 따라가지 않음 → 코치 수준이 예산에 맞춰 수렴)
-    coaching: roundMoney(Math.max(first ? staffPayroll(t) * 1.02 : 0, STAFF_BASE_SUM * w * emphasis(t, 'coaching') + fr(state, 'staff.assistants'))),
+    coaching: roundMoney(Math.max(first ? staffPayroll(t) * 1.02 : 0, staffBaseSum(state) * w * emphasis(t, 'coaching') + fr(state, 'staff.assistants'))),
     scouting: roundMoney(((rulesOf(state).development?.scoutBudgetByWealth?.value || { HIGH: 36000, MID: 30000, LOW: 25000 })[t.wealth || 'MID']) * emphasis(t, 'scouting')),
     development: roundMoney(fr(state, 'investment.developmentRef') * w * emphasis(t, 'development') * (tight ? 0.85 : 1)),
     marketing: roundMoney(fr(state, 'investment.marketingRef') * w * emphasis(t, 'marketing') * (tight ? 0.7 : rich ? 1.2 : 1)),
     // 현금이 목표 보유액(매출의 30%)을 크게 넘으면 초과분의 35%까지 시설 투자에 배정(AI·사용자 기본안 공통)
-    facilities: roundMoney(tight || t.club.owner.trust < 30 ? 0 : Math.max(fr(state, 'investment.facilitiesRef') * w * emphasis(t, 'facilities') * (rich ? 2.2 : 1), (t.club.cash - debtOf(t) - expectedIncome(state, t) * 0.6) * 0.35)),
+    facilities: roundMoney(tight || t.club.owner.trust < fr(state, 'owner.facilityBlockTrust') ? 0 : Math.max(fr(state, 'investment.facilitiesRef') * w * emphasis(t, 'facilities') * (rich ? 2.2 : 1), (t.club.cash - debtOf(t) - expectedIncome(state, t) * 0.6) * 0.35)),
     operations: roundMoney(estimateOperations(state, t))
   };
   return b;
@@ -191,7 +193,7 @@ export function defaultBudget(state, t, year, { first = !t.club.history.length }
 export function estimateOperations(state, t) {
   const last = t.club.history.at(-1)?.operations;
   if (last) return last;
-  return fr(state, 'staff.frontOffice')[t.wealth || 'MID'] + maintenanceOf(t) + 72 * fr(state, 'operations.stadiumPerHomeGame') + 520000;
+  return fr(state, 'staff.frontOffice')[t.wealth || 'MID'] + maintenanceOf(t, state) + 72 * fr(state, 'operations.stadiumPerHomeGame') + 520000;
 }
 export function budgetOf(t, year) { return t.club?.budgets?.[year] || null; }
 /** 구단주 승인 한도(총예산): 예상 매출 + 보유 현금 일부 (신뢰도가 높을수록 여유) */
@@ -220,7 +222,7 @@ export function setBudget(state, teamId, alloc) {
   const ownerMax = roundMoney(Math.max(ownerPlayerBudget(state, t, year) * 1.1, totalPayroll(state, t.id, year) * 1.01));
   if (next.player > ownerMax) errors.push(`선수단 예산은 구단주가 승인한 범위(${ownerMax.toLocaleString()}만원)를 넘을 수 없습니다.`);
   if (next.coaching < staffPayroll(t)) errors.push(`코칭스태프 예산이 현재 계약된 인건비(${staffPayroll(t).toLocaleString()}만원)보다 적습니다.`);
-  if (next.facilities > 0 && (t.club.owner.trust < 30)) errors.push('구단주 신뢰도가 낮아 시설 투자 예산이 승인되지 않습니다.');
+  if (next.facilities > 0 && (t.club.owner.trust < fr(state, 'owner.facilityBlockTrust'))) errors.push('구단주 신뢰도가 낮아 시설 투자 예산이 승인되지 않습니다.');
   const usedFac = t.club.books[year]?.out?.facilityInvest || 0;
   if (next.facilities < usedFac) errors.push('이미 집행한 시설 투자보다 적게 줄일 수 없습니다.');
   if (errors.length) return { ok: false, errors };
@@ -300,10 +302,11 @@ function parentSponsor(state, t, year, prev = null) {
     // 지난해 지원액에서 출발해, 직전 손익이 '목표 손익'(보유 현금이 매출의 30%로 수렴하도록 하는 값)과 다른 만큼의 60%를 조정한다.
     // 지원을 늘리는 쪽은 구단주 신뢰도에 비례(방만 경영은 보전받지 못함). 기준액의 10~160% 범위.
     const prevS = t.club.sponsors.filter(x => x.tier === 'parent' && x.endYear === year - 1).at(-1)?.annual ?? base;
-    const netTarget = -0.25 * (t.club.cash - debtOf(t) - last.income * 0.3);
-    let adj = -0.6 * (last.net - netTarget);
+    const P = k => fr(state, `parentSupport.${k}`);
+    const netTarget = -P('cashDrainRate') * (t.club.cash - debtOf(t) - last.income * P('cashTargetRate'));
+    let adj = -P('adjustRate') * (last.net - netTarget);
     if (adj > 0) adj *= clamp((own?.trust ?? 60) / 60, 0.3, 1.2);
-    annual = clamp(prevS + adj, base * 0.1, base * 1.6);
+    annual = clamp(prevS + adj, base * P('minRate'), base * P('maxRate'));
   }
   annual = roundMoney(annual);
   return { id: `SP-${t.id}-parent-${year}`, name: `${t.name.split(' ')[1] || t.name} 모기업`, tier: 'parent', annual, years: 1, startYear: year, endYear: year, perfBonus: roundMoney(annual * 0.03), champBonus: roundMoney(annual * 0.08), status: 'active' };
@@ -376,8 +379,8 @@ export function facilityUpgradeCheck(state, t, key) {
   const year = fiscalYear(state);
   if (!FACILITY_TYPES[key]) return { ok: false, reason: '알 수 없는 시설입니다.' };
   if (lv >= FACILITY_MAX) return { ok: false, reason: '최고 레벨입니다.' };
-  const cost = upgradeCost(key, lv + 1);
-  if (c.owner.trust < 30) return { ok: false, cost, reason: '구단주 신뢰도가 낮아 시설 투자가 보류되었습니다.' };
+  const cost = upgradeCost(key, lv + 1, state);
+  if (c.owner.trust < fr(state, 'owner.facilityBlockTrust')) return { ok: false, cost, reason: '구단주 신뢰도가 낮아 시설 투자가 보류되었습니다.' };
   if (c.cash < 0 || c.cash - cost < expectedIncome(state, t) * fr(state, 'owner.reserveRate')) return { ok: false, cost, reason: '보유 현금이 부족합니다(최소 보유 현금 유지).' };
   const b = budgetOf(t, year);
   const used = c.books[year]?.out?.facilityInvest || 0;
@@ -448,7 +451,7 @@ export function renewStaff(state, teamId, role, years = 2) {
   const s = staffOf(t, role);
   if (!s) throw new Error('코치를 찾을 수 없습니다.');
   const year = fiscalYear(state);
-  s.salary = roundMoney(staffSalary(role, s.rating) * 1.03);
+  s.salary = roundMoney(staffSalary(role, s.rating, state) * 1.03);
   s.endYear = Math.max(s.endYear, year - 1) + years;
   t.club.staffHistory.push({ year, role, name: s.name, rating: s.rating, salary: s.salary, event: '재계약', endYear: s.endYear });
   return s;
@@ -461,8 +464,8 @@ function staffYearEnd(state, t, year) {
     if (s.endYear >= year) continue;
     if (!ai) { renewStaff(state, t.id, s.role, 1); continue; }
     const budget = (budgetOf(t, year)?.coaching ?? staffPayroll(t)) - (staffPayroll(t) - s.salary);
-    const pool = [...staffCandidates(state, t, s.role), { ...s, id: 'keep', salary: roundMoney(staffSalary(s.role, s.rating) * 1.03) }];
-    const best = pool.filter(x => x.salary <= budget * 1.02).sort((a, b) => (b.rating - b.salary / STAFF_ROLES[s.role].base * 4) - (a.rating - a.salary / STAFF_ROLES[s.role].base * 4))[0];
+    const pool = [...staffCandidates(state, t, s.role), { ...s, id: 'keep', salary: roundMoney(staffSalary(s.role, s.rating, state) * 1.03) }];
+    const best = pool.filter(x => x.salary <= budget * 1.02).sort((a, b) => (b.rating - b.salary / roleBase(state, s.role) * 4) - (a.rating - a.salary / roleBase(state, s.role) * 4))[0];
     if (!best || best.id === 'keep') renewStaff(state, t.id, s.role, 1 + Math.floor(h01(t.id, s.role, year) * 2));
     else {
       c.staffHistory.push({ year, role: s.role, name: s.name, rating: s.rating, salary: s.salary, event: '계약 만료' });
@@ -543,7 +546,7 @@ function monthly(state, t, month) {
 }
 /** 연간 고정비(코칭스태프·프런트·시설 유지비) 중 시즌 중 지급분(2/3)의 하루치 */
 function annualFixed(state, t) {
-  return { staff: staffPayroll(t), front: fr(state, 'staff.frontOffice')[t.wealth || 'MID'], facilityMaint: maintenanceOf(t) };
+  return { staff: staffPayroll(t), front: fr(state, 'staff.frontOffice')[t.wealth || 'MID'], facilityMaint: maintenanceOf(t, state) };
 }
 
 /** 정규시즌 하루 재정 처리 (simDay 에서 경기·연봉 지급 후 호출) */
@@ -551,6 +554,7 @@ export function clubDay(state, day, boxes = []) {
   if (!state.teams[0]?.club) return;
   const n = state.schedule.length, k = state.dayIndex, year = state.year;
   const month = Number(day.date.slice(5, 7));
+  const F = k => fr(state, `fans.${k}`);
   const byId = Object.fromEntries(state.teams.map(t => [t.id, t]));
   const played = new Set();
   for (const box of boxes) {
@@ -573,11 +577,11 @@ export function clubDay(state, day, boxes = []) {
     hc.lastCity = home.city;
     // 팬 만족도: 승패·라이벌전
     const hw = box.home.runs > box.away.runs, aw = box.away.runs > box.home.runs;
-    const rv = isRival(home.id, away.id) ? 1.6 : 1;
+    const rv = isRival(home.id, away.id) ? F('rivalMult') : 1;
     if (hw || aw) {
       const W = hw ? home : away, L = hw ? away : home;
-      W.club.fanSatisfaction = clamp(W.club.fanSatisfaction + 0.32 * rv * (W === home ? 1.15 : 1), 0, 100);
-      L.club.fanSatisfaction = clamp(L.club.fanSatisfaction - 0.3 * rv * (L === home ? 1.15 : 1), 0, 100);
+      W.club.fanSatisfaction = clamp(W.club.fanSatisfaction + F('winGain') * rv * (W === home ? F('homeMult') : 1), 0, 100);
+      L.club.fanSatisfaction = clamp(L.club.fanSatisfaction - F('lossDrop') * rv * (L === home ? F('homeMult') : 1), 0, 100);
     }
   }
   for (const t of state.teams) {
@@ -601,8 +605,8 @@ export function clubDay(state, day, boxes = []) {
     post(state, t, 'broadcast', splitInt(int(int(pool * econIndex(state, year)) * fr(state, 'league.equalShare') / state.teams.length), n, k), '', { log: false, month });
     // 팬 만족도: 기준점(인기·가격)으로 서서히 회귀
     const priceRatio = c.ticket.price / fr(state, 'ticket.basePrice');
-    const target = 42 + c.popularity * 0.18 - Math.max(0, priceRatio - 1.15) * 25 + Math.max(0, 0.9 - priceRatio) * 10 + (c.marketingPower || 0) * 0.08;
-    c.fanSatisfaction = clamp(c.fanSatisfaction + (target - c.fanSatisfaction) * 0.02, 0, 100);
+    const target = 42 + c.popularity * 0.18 - Math.max(0, priceRatio - F('priceTolerance')) * F('pricePenalty') + Math.max(0, 0.9 - priceRatio) * 10 + (c.marketingPower || 0) * 0.08;
+    c.fanSatisfaction = clamp(c.fanSatisfaction + (target - c.fanSatisfaction) * F('reversion'), 0, 100);
     if (!played.has(t.id) && t.city !== c.lastCity && day.date.slice(5) >= '07-11' && day.date.slice(5) <= '07-14') c.lastCity = t.city;
   }
   if (k === n - 1) for (const t of state.teams) cashCheck(state, t);
@@ -620,7 +624,7 @@ export function clubPostseasonGame(state, box) {
   const ps = state.postseason;
   ps.gate = (ps.gate || 0) + gate;
   (ps.gates ||= []).push({ id: box.id, home: home.id, attendance: a.attendance, gate });
-  post(state, home, 'merch', int(merchPerGame(state, home, a.attendance) * 1.5), '', { log: false });
+  post(state, home, 'merch', int(merchPerGame(state, home, a.attendance) * fr(state, 'merch.postseasonMult')), '', { log: false });
   post(state, home, 'stadium', fr(state, 'operations.stadiumPerHomeGame'), '', { log: false });
   if (away.club.lastCity !== home.city) post(state, away, 'travel', travelCost(state, away.club.lastCity, home.city), '', { log: false });
   away.club.lastCity = home.city; home.club.lastCity = home.city;
@@ -730,7 +734,7 @@ export function closeClubSeason(state) {
     const results = evaluateGoals(state, t, year, ctx);
     const pat = OWNER_TYPES[c.owner.type].patience;
     let dTrust = 0;
-    for (const g of results) dTrust += g.ok ? 6 * g.weight : -7 * g.weight / pat;
+    for (const g of results) dTrust += g.ok ? fr(state, 'owner.goalSuccess') * g.weight : -fr(state, 'owner.goalFail') * g.weight / pat;
     if (bs.overItems.length) dTrust -= Math.min(8, bs.overItems.length * 2);
     if (c.cash < 0) dTrust -= 6;
     if (debtOf(t) > creditLimit(state, t) * 0.8) dTrust -= 4;
@@ -746,8 +750,8 @@ export function closeClubSeason(state) {
     const before = c.owner.trust;
     c.owner.trust = Math.round(clamp(c.owner.trust + dTrust, 0, 100));
     // 단장 평가: 신뢰도 25 미만 경고, 2년 연속 12 미만이면 해임
-    c.owner.lowYears = c.owner.trust < 12 ? (c.owner.lowYears || 0) + 1 : 0;
-    c.owner.gmStatus = c.owner.lowYears >= 2 ? 'fired' : c.owner.trust < 25 ? 'warning' : c.owner.trust < 40 ? 'watch' : 'secure';
+    c.owner.lowYears = c.owner.trust < fr(state, 'owner.fireTrust') ? (c.owner.lowYears || 0) + 1 : 0;
+    c.owner.gmStatus = c.owner.lowYears >= 2 ? 'fired' : c.owner.trust < fr(state, 'owner.warningTrust') ? 'warning' : c.owner.trust < 40 ? 'watch' : 'secure';
     c.owner.history.push({ year, trust: c.owner.trust, change: c.owner.trust - before, goals: results, gmStatus: c.owner.gmStatus, bailout });
     if (c.owner.gmStatus === 'fired') {
       if (t.id === state.userTeamId) state.gmFired = { year, teamId: t.id };
@@ -804,7 +808,7 @@ export function openClubYear(state) {
       c.budgets[year] = Object.fromEntries(BUDGET_KEYS.map(k => [k, roundMoney(prev[k] * scale)]));
       c.budgets[year].player = Math.min(c.budgets[year].player, roundMoney(ownerPlayerBudget(state, t, year) * 1.1));
       c.budgets[year].coaching = Math.max(c.budgets[year].coaching, def.coaching);
-      if (c.owner.trust < 30) c.budgets[year].facilities = 0;
+      if (c.owner.trust < fr(state, 'owner.facilityBlockTrust')) c.budgets[year].facilities = 0;
     } else c.budgets[year] = def;
     staffYearEnd(state, t, year);
     if (c.budgets[year].coaching < staffPayroll(t)) c.budgets[year].coaching = roundMoney(staffPayroll(t));
@@ -881,6 +885,54 @@ export function clubSeasonStart(state) {
     startSeasonTracker(state, t);
     syncScoutingBudget(state, t);
   }
+}
+
+// ---------------- 재정 규칙(설정값) ----------------
+/** 규칙 목록 평탄화: { path, label, value, verified, note, source } — 객체 값은 항목별로 펼친다 */
+export function financeRuleRows(state) {
+  const rows = [];
+  const walk = (node, cur, prefix) => {
+    for (const [k, v] of Object.entries(node)) {
+      const path = prefix ? `${prefix}.${k}` : k;
+      if (v && typeof v === 'object' && 'value' in v) {
+        const val = cur?.[k] && typeof cur[k] === 'object' && 'value' in cur[k] ? cur[k].value : v.value;
+        const meta = { verified: !!v.verified, note: v.note || '', source: v.source || null };
+        if (val && typeof val === 'object' && !Array.isArray(val)) for (const [sk, sv] of Object.entries(val)) rows.push({ path: `${path}.${sk}`, value: sv, ...meta });
+        else rows.push({ path, value: val, ...meta });
+      } else if (v && typeof v === 'object') walk(v, cur?.[k], path);
+    }
+  };
+  walk(FINANCE_RULES, state.rules?.finance, '');
+  return rows;
+}
+/**
+ * 재정 규칙 변경(세이브별). 확인된 실제 규정(verified)은 바꿀 수 없고, 게임 기본값만 숫자로 바꿀 수 있다.
+ * path 예: 'ticket.basePrice', 'parentSponsor.HIGH', 'facilities.effects.farmGrowth'
+ */
+export function setFinanceRule(state, path, raw) {
+  const v = Number(raw);
+  if (!Number.isFinite(v) || v < 0) throw new Error('0 이상의 숫자를 입력하세요.');
+  state.rules ||= {};
+  state.rules.finance ||= JSON.parse(JSON.stringify(FINANCE_RULES));
+  const keys = path.split('.');
+  // 규칙 노드(value 를 가진 객체)와 그 아래 하위 키를 찾는다
+  let def = FINANCE_RULES, i = 0;
+  for (; i < keys.length; i++) { def = def?.[keys[i]]; if (def && typeof def === 'object' && 'value' in def) break; }
+  if (!def || !('value' in def)) throw new Error('알 수 없는 규칙입니다.');
+  if (def.verified) throw new Error('출처로 확인한 실제 규정 값은 바꿀 수 없습니다.');
+  const sub = keys.slice(i + 1);
+  if (Array.isArray(def.value) || (sub.length && typeof def.value[sub[0]] !== 'number') || (!sub.length && typeof def.value !== 'number')) throw new Error('숫자 항목만 바꿀 수 있습니다.');
+  let node = state.rules.finance;
+  for (let j = 0; j < i; j++) node = (node[keys[j]] ||= {});
+  const leaf = (node[keys[i]] ||= JSON.parse(JSON.stringify(def)));
+  if (sub.length) leaf.value = { ...leaf.value, [sub[0]]: v };
+  else leaf.value = v;
+  leaf.userSet = true;
+  return v;
+}
+export function resetFinanceRules(state) {
+  state.rules ||= {};
+  state.rules.finance = JSON.parse(JSON.stringify(FINANCE_RULES));
 }
 
 // ---------------- 조회 도우미 (UI·시뮬레이션) ----------------

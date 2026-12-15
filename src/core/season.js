@@ -108,7 +108,7 @@ function postGame(state, box, rng, date) {
   for (const side of [box.home, box.away]) {
     const team = findTeam(state, side.teamId);
     let rosterChanged = false;
-    const facility = injuryMult(team); // v0.5: 웨이트·의료 시설, 트레이너 팀장
+    const facility = injuryMult(team, state); // v0.5: 웨이트·의료 시설, 트레이너 팀장
     const hurt = (p, ctx) => {
       const inj = rollInjury(rng, p, { ...ctx, dayNo, facility });
       if (!inj) return;
@@ -136,7 +136,7 @@ function postGame(state, box, rng, date) {
 export function dailyRecovery(state, rng) {
   const healed = [];
   const dayNo = state.dayNo || 0;
-  const heal = Object.fromEntries(state.teams.map(t => [t.id, healMult(t)])); // v0.5: 의료 시설·트레이너
+  const heal = Object.fromEntries(state.teams.map(t => [t.id, healMult(t, state)])); // v0.5: 의료 시설·트레이너
   for (const p of Object.values(state.players)) {
     if (p.retired) continue;
     const rec = ((p.recovery ?? 55) - 55) * 0.05;

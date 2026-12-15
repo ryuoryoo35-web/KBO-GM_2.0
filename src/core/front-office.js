@@ -373,6 +373,8 @@ function offerStillValid(state, o, p) {
   const t = team(state, o.teamId);
   if (t.roster.length >= ruleValue(rulesOf(state).rosterMax)) return false;
   if (p.foreign && !canAddForeign(state, o.teamId, p)) return false;
+  // v0.5: 결정 시점에 다시 자금 확인(제안 뒤 다른 계약으로 돈이 줄었으면 무효) — 사용자·AI 공통
+  if (financeSummary(state, o.teamId).available < o.aav + (o.signingBonus || 0)) return false;
   return true;
 }
 
@@ -468,7 +470,7 @@ export function refreshInSeasonForeignPool(state) {
 function openOfferTotal(state, teamId) {
   const m = state.market;
   let s = 0;
-  for (const [pid, list] of Object.entries(m.offers)) for (const o of list) if (o.teamId === teamId && m.status[pid]?.open) s += o.aav + (o.signingBonus || 0) / Math.max(1, o.years);
+  for (const [pid, list] of Object.entries(m.offers)) for (const o of list) if (o.teamId === teamId && m.status[pid]?.open) s += o.aav + (o.signingBonus || 0); // 계약금은 체결 즉시 전액 지출
   return s;
 }
 
@@ -523,6 +525,8 @@ function aiFaBids(state, rng, t) {
     offer.aav = roundMoney(aav * 0.72);
     offer.options = [{ metric: p.isPitcher ? 'outs' : 'pa', threshold: p.isPitcher ? (p.pos === 'SP' ? 420 : 150) : 400, amount: roundMoney(aav * 0.08) }];
   }
+  // v0.5: 사용자 제안과 같은 기준(첫해 연봉 + 계약금)으로 예산 여유를 확인한다
+  if (offer.aav + offer.signingBonus > room) return;
   (m.offers[id] ||= []).push(offer);
 }
 
@@ -812,7 +816,7 @@ export function submitOffer(state, pid, rawOffer, teamId = userTeamId(state)) {
   if (p.foreign && state.phase === 'regular' && (m.foreignReplacements[teamId] || 0) >= rulesOf(state).foreign.replacementsPerYear) errors.push('올해 외국인 교체 가능 횟수를 모두 사용했습니다.');
   if (state.phase === 'postseason') errors.push('포스트시즌 중에는 계약할 수 없습니다.');
   const fin = financeSummary(state, teamId);
-  const others = openOfferTotal(state, teamId) - (m.offers[pid] || []).filter(o => o.teamId === teamId).reduce((a, o) => a + o.aav + (o.signingBonus || 0) / Math.max(1, o.years), 0);
+  const others = openOfferTotal(state, teamId) - (m.offers[pid] || []).filter(o => o.teamId === teamId).reduce((a, o) => a + o.aav + (o.signingBonus || 0), 0);
   if (fin.available - others < offer.aav + (offer.signingBonus || 0)) errors.push('구단 예산 여유(진행 중인 다른 제안 포함)가 부족합니다.');
   if (errors.length) return { status: 'invalid', errors };
   const full = { ...offer, teamId, day: m.day };

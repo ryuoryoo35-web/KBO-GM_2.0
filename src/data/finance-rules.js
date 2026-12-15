@@ -69,10 +69,66 @@ export const FINANCE_RULES = {
     frontOffice: { value: { HIGH: 650000, MID: 550000, LOW: 480000 }, verified: false, note: '프런트(운영·홍보·마케팅·관리) 인건비 총액' },
     assistants: { value: 150000, verified: false, note: '보조 코치·전력분석원·불펜 포수 등 보조 인력 인건비 총액' }
   },
+  // ---- 관중 수요 계수 (모두 게임 기본값) ----
+  attendance: {
+    popularityWeight: { value: 0.9, verified: false, note: '구단 인기도 영향(인기 0→0.55배, 100→1.45배)' },
+    satisfactionWeight: { value: 0.4, verified: false, note: '팬 만족도 영향(0→0.8배, 100→1.2배)' },
+    recordWeight: { value: 0.3, verified: false, note: '시즌 승률 영향(.000→0.85배, 1.000→1.15배)' },
+    last10Step: { value: 0.012, verified: false, note: '최근 10경기 1승당 수요 변화' },
+    rankStep: { value: 0.012, verified: false, note: '순위 1단계당 수요 변화(1위 +6%)' },
+    rivalMult: { value: 1.1, verified: false, note: '라이벌전 수요 배율' },
+    opponentWeight: { value: 0.2, verified: false, note: '상대 구단 인기 영향' },
+    starWeight: { value: 0.2, verified: false, note: '양 팀 스타 선수 영향' },
+    marketWeight: { value: 0.5, verified: false, note: '연고지 시장 규모 반영 비율' },
+    noise: { value: 0.1, verified: false, note: '경기별 결정적 변동 폭(±5%)' },
+    postseasonDemand: { value: 2.2, verified: false, note: '포스트시즌 수요 배율' }
+  },
+  // ---- 상품 판매 ----
+  merch: {
+    perFan: { value: 2400, verified: false, note: '관중 1인당 기준 구매액(원)' },
+    starPerPoint: { value: 30, verified: false, note: '스타 파워 1점당 경기당 선수 개인 상품 판매(만원)' },
+    monthlyBase: { value: 14000, verified: false, note: '온라인·매장 월 기준 판매(만원)' },
+    starMonthly: { value: 120, verified: false, note: '스타 파워 1점당 월 판매(만원)' },
+    postseasonMult: { value: 1.5, verified: false, note: '포스트시즌 경기 상품 판매 배율' }
+  },
+  // ---- 시설 ----
+  facilities: {
+    costScale: { value: 1, verified: false, note: '시설 공사비 배율(시설별 기준표 × 배율)' },
+    maintScale: { value: 1, verified: false, note: '시설 유지비 배율' },
+    effects: { value: { attendance: 0.045, priceTolerance: 0.06, merch: 0.03, trainAll: 0.025, trainField: 0.04, trainPhysical: 0.04, injuryWeight: 0.025, injuryMedical: 0.03, healSpeed: 0.06, farmGrowth: 0.04, analysisError: 0.08, scoutError: 0.07, discovery: 0.12 }, verified: false, note: '레벨 1단계당 효과(레벨 3 기준 1.0)' },
+    developmentEffect: { value: 0.08, verified: false, note: '육성 투자액이 기준액 대비 2배일 때 성장 효율 +8%(최대 ±8%)' }
+  },
+  // ---- 코칭스태프 기준 연봉(만원/년, 능력 50 기준. 능력 15 오를 때마다 2배) ----
+  staffSalary: {
+    base: { value: { manager: 30000, head: 14000, pitching: 12000, hitting: 12000, fielding: 9000, running: 8000, farm: 10000, scout: 8000, data: 8000, trainer: 7000 }, verified: false, note: '보직별 기준 연봉. 실제 KBO 코치 연봉은 확인하지 못함' },
+    doublingPoints: { value: 15, verified: false }
+  },
+  // ---- 모기업 지원 조정 · 경제 지수 · 신용 ----
+  parentSupport: {
+    adjustRate: { value: 0.6, verified: false, note: '직전 손익이 목표와 다른 만큼 다음 해 지원에서 조정하는 비율' },
+    cashTargetRate: { value: 0.3, verified: false, note: '목표 보유 현금(매출 대비)' },
+    cashDrainRate: { value: 0.25, verified: false, note: '목표 초과·부족 현금을 한 해에 조정하려는 비율' },
+    minRate: { value: 0.1, verified: false, note: '지원 하한(기준액 대비)' },
+    maxRate: { value: 1.6, verified: false, note: '지원 상한(기준액 대비)' }
+  },
+  econ: { growthShare: { value: 0.6, verified: false, note: '샐러리캡 인상률 중 리그 수입 기준액(중계권·스폰서·모기업)에 반영되는 비율' } },
+  credit: { value: { base: 0.25, popularity: 0.15, trust: 0.15 }, verified: false, note: '신용 한도 = 직전 매출 × (base + 인기/100×popularity + 신뢰/100×trust)' },
+  // ---- 팬 ----
+  fans: {
+    winGain: { value: 0.32, verified: false }, lossDrop: { value: 0.3, verified: false }, rivalMult: { value: 1.6, verified: false }, homeMult: { value: 1.15, verified: false },
+    priceTolerance: { value: 1.15, verified: false, note: '기준 가격 대비 이 배율을 넘으면 만족도 목표치 하락' },
+    pricePenalty: { value: 25, verified: false, note: '기준 가격 초과 비율 1당 만족도 목표치 하락' },
+    reversion: { value: 0.02, verified: false, note: '하루 만족도 회귀 속도' }
+  },
   // ---- 구단주 · 재정 건전성 ----
   owner: {
     reserveRate: { value: 0.06, verified: false, note: '최소 보유 현금(직전 시즌 매출 대비). 영입 가능 자금 계산 시 제외' },
-    bailoutTrustHit: { value: 20, verified: false, note: '자본잠식(현금이 신용 한도 절반 이상 마이너스) 시 모기업 긴급 증자 — 구단주 신뢰도 하락' }
+    bailoutTrustHit: { value: 20, verified: false, note: '자본잠식(현금이 신용 한도 절반 이상 마이너스) 시 모기업 긴급 증자 — 구단주 신뢰도 하락' },
+    goalSuccess: { value: 6, verified: false, note: '목표 1개 달성 시 신뢰도 상승' },
+    goalFail: { value: 7, verified: false, note: '목표 1개 실패 시 신뢰도 하락(구단주 인내심으로 나눔)' },
+    facilityBlockTrust: { value: 30, verified: false, note: '이 신뢰도 미만이면 시설 투자 보류' },
+    warningTrust: { value: 25, verified: false, note: '해임 경고 신뢰도' },
+    fireTrust: { value: 12, verified: false, note: '2년 연속 이 신뢰도 미만이면 해임 통보' }
   }
 };
 

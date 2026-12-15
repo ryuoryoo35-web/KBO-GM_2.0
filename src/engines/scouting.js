@@ -82,7 +82,7 @@ export function estimate(state, team, p, level = null) {
   const tSd = p.amateur ? (AMATEUR_TYPES[p.amateur.amateurCareerType]?.scoutSd ?? 1) : 1;
   const sd = tSd === 1 ? base : { cur: base.cur * (1 + (tSd - 1) * 0.4), pot: base.pot * tSd };
   // v0.5: 스카우트 시설·스카우트 팀장이 오차를 줄인다
-  const fac = team ? scoutMult(team) : 1;
+  const fac = team ? scoutMult(team, state) : 1;
   const f = k => (team ? skillFactor(scoutSkill(team, domainOf(p, k))) * fac : 1);
   const z = k => hashNormal(p.scoutSeed ?? p.id, teamKey, k);
   const unit = k => (k === 'velocity' ? 0.35 : 1);
@@ -205,7 +205,7 @@ export function scoutRegion(state, teamId, region, rng) {
   const cands = Object.values(state.amateurs).filter(p => p.amateur.region === region && p.amateur.status === 'active' && !levelOf(team, p.id));
   for (const p of cands) {
     const elig = eligibility(state, p).ok || (p.amateur.level === 'high_school' && p.amateur.grade === 2) || (p.amateur.level === 'college' && p.amateur.grade >= 2) || p.amateur.level === 'junior_college';
-    const pr = clamp((0.25 + p.amateur.visibility * 0.5) * local / skill * (elig ? 1 : 0.4) * discoveryMult(team), 0.02, 0.9);
+    const pr = clamp((0.25 + p.amateur.visibility * 0.5) * local / skill * (elig ? 1 : 0.4) * discoveryMult(team, state), 0.02, 0.9);
     const roll = rng ? rng.next() : hash01(p.scoutSeed, teamId, region, team.scouting.regions[region]);
     if (roll < pr) { discover(team, p.id, 1); found.push(p.id); }
   }
