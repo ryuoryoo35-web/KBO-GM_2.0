@@ -115,6 +115,8 @@ describe('포스트시즌과 다년 진행', () => {
       expect(r.avg).toBeGreaterThan(0.24); expect(r.avg).toBeLessThan(0.29);
     }
     // 로스터 유지, 은퇴 선수 커리어 보존
+    // v0.3: 오프시즌에는 FA 이적·방출로 인원이 줄 수 있고, 다음 시즌 시작 시 신인 입단으로 다시 채워진다
+    startNextSeason(s);
     for (const t of s.teams) expect(t.roster.length).toBeGreaterThanOrEqual(50);
     expect(s.history.retired.length).toBeGreaterThan(0);
     for (const r of s.history.retired) expect(s.players[r.id].retired).toBe(true);

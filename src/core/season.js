@@ -7,6 +7,10 @@ import { emptyBatStats, emptyPitStats, generatePlayer, calcOvr } from '../engine
 import { rollInjury, healDay, applyInjury, daysLeft } from '../engines/injury.js';
 import { developPlayer, shouldRetire } from '../engines/development.js';
 import { getStadium } from '../data/stadiums.js';
+import { frontDaily, closeSeasonFront, openOffseason, finishOffseason, ensureContracts, refreshInSeasonForeignPool } from './front-office.js';
+import { seasonSplits } from '../engines/trade.js';
+import { adaptationPenalty } from '../engines/foreign.js';
+import { syncLegacySalary } from '../engines/contracts.js';
 import { addInto, avg, obp, slg, ops, era, whip, winPct } from './stats.js';
 
 export const SEASON_GAMES = 144;
@@ -130,7 +134,9 @@ export function dailyRecovery(state, rng) {
     const rec = ((p.recovery ?? 55) - 55) * 0.05;
     if (p.isPitcher && p.fatigue) p.fatigue = Math.max(0, p.fatigue - (p.pos === 'SP' ? 9 + (p.pitch.stamina - 50) * 0.04 : 11) - rec);
     else if (p.fatigue) p.fatigue = Math.max(0, p.fatigue - 7 - rec);
-    if (rng) p.condition = Math.round(clamp((p.condition ?? 100) + rng.normal(0, 2.5) + (100 - (p.condition ?? 100)) * 0.2, 80, 112));
+    // 외국인 선수 첫 시즌 적응: 컨디션 회귀 목표치가 적응력에 따라 낮아졌다가 시즌 중 회복된다
+    const target = p.adapt ? 100 - adaptationPenalty(state, p) : 100;
+    if (rng) p.condition = Math.round(clamp((p.condition ?? 100) + rng.normal(0, 2.5) + (target - (p.condition ?? 100)) * 0.2, 80, 112));
     if (p.injury) p.seasonInjDays = (p.seasonInjDays || 0) + 1;
     if (healDay(p, dayNo)) healed.push(p);
   }
@@ -204,6 +210,7 @@ export function simDay(state) {
   }
   pruneLogs(state);
   dailyRecovery(state, rng);
+  frontDaily(state);
   state.dayIndex += 1;
   state.rngState = rng.state;
   if (state.dayIndex >= state.schedule.length) endRegularSeason(state);
@@ -370,10 +377,11 @@ function finalizeSeason(state) {
   giveAward(awards.mvp, 'MVP'); giveAward(awards.roy, '신인왕');
   for (const [pos, list] of Object.entries(awards.goldenGlove)) for (const id of list) giveAward(id, `골든글러브(${pos})`);
   // 선수 커리어에 시즌 기록 보존 (은퇴 후에도 유지)
-  for (const [id, s] of Object.entries(state.seasonStats)) {
+  // 시즌 중 이적한 선수는 구단별 구간으로 나누어 저장(이전 구단 기록은 이전 구단에 남는다)
+  for (const id of Object.keys(state.seasonStats)) {
     const p = state.players[id];
     if (!p) continue;
-    p.career.push({ year: state.year, teamId: s.teamId, bat: s.bat, pit: s.pit });
+    for (const part of seasonSplits(state, id)) p.career.push({ year: state.year, teamId: part.teamId, bat: part.bat, pit: part.pit });
   }
   state.history.seasons.push({
     year: state.year,
@@ -382,19 +390,19 @@ function finalizeSeason(state) {
     postseason: state.postseason?.series.map(s => ({ name: s.name, high: s.high, low: s.low, highWins: s.highWins, lowWins: s.lowWins })),
     awards
   });
+  closeSeasonFront(state, awards);
   state.phase = 'offseason';
+  // v0.3: 성장·노화·은퇴를 오프시즌 시작 시점에 처리한 뒤(경기 난수 스트림 그대로 사용) 이적 시장을 연다
+  offseasonDevelopment(state);
+  openOffseason(state);
 }
 
-/** 다음 시즌 시작: 성장·노화·은퇴·신인 입단·일정 재생성 */
-export function startNextSeason(state) {
-  if (state.phase !== 'offseason') throw new Error('오프시즌에만 다음 시즌을 시작할 수 있습니다.');
+/** 오프시즌 성장·노화·은퇴 (v0.2.1까지 startNextSeason 앞부분에 있던 처리) */
+export function offseasonDevelopment(state) {
+  if (state.offseason?.devDone || state.devDoneYear === state.year) return;
   const rng = createRng(1);
   rng.state = state.rngState || state.seed;
   const teamG = SEASON_GAMES;
-  const used = new Set(Object.values(state.players).map(p => p.name));
-  // 드래프트(5단계 예정) 전까지의 임시 전력 평준화: 직전 시즌 하위 팀일수록 신인 기량 보정이 크다 (1위 -0.5 ~ 10위 +3)
-  const order = state.teams.slice().sort((a, b) => winPct(b.record.w, b.record.l) - winPct(a.record.w, a.record.l)).map(t => t.id);
-  const rookieQuality = id => -0.5 + (order.indexOf(id) / Math.max(1, order.length - 1)) * 3.5;
   for (const team of state.teams) {
     const retiredNow = [];
     for (const id of team.roster) {
@@ -415,6 +423,25 @@ export function startNextSeason(state) {
       state.history.retired.push({ id: p.id, name: p.name, year: state.year, teamId: team.id, age: p.age });
       news(state, `${state.year}-11-30`, `[${team.short}] ${p.name}(${p.age}세) 현역 은퇴`, team.id);
     }
+  }
+  state.devDoneYear = state.year;
+  state.rngState = rng.state;
+}
+
+/** 다음 시즌 시작: 성장·노화·은퇴·신인 입단·일정 재생성 */
+export function startNextSeason(state) {
+  if (state.phase !== 'offseason') throw new Error('오프시즌에만 다음 시즌을 시작할 수 있습니다.');
+  // 이전 버전 세이브(오프시즌 처리 전 저장)도 같은 순서로 처리
+  offseasonDevelopment(state);
+  if (state.contracts && !state.offseason) openOffseason(state);
+  if (state.offseason && !state.offseason.done) finishOffseason(state);
+  const rng = createRng(1);
+  rng.state = state.rngState || state.seed;
+  const used = new Set(Object.values(state.players).map(p => p.name));
+  // 드래프트(5단계 예정) 전까지의 임시 전력 평준화: 직전 시즌 하위 팀일수록 신인 기량 보정이 크다 (1위 -0.5 ~ 10위 +3)
+  const order = state.teams.slice().sort((a, b) => winPct(b.record.w, b.record.l) - winPct(a.record.w, a.record.l)).map(t => t.id);
+  const rookieQuality = id => -0.5 + (order.indexOf(id) / Math.max(1, order.length - 1)) * 3.5;
+  for (const team of state.teams) {
     // 신인 자동 입단 (드래프트 시스템은 5단계에서 구현 예정): 빠진 포지션 위주로 채워 50명+외국인 3명 유지
     const need = 53 - team.roster.length;
     for (let i = 0; i < need; i++) {
@@ -440,6 +467,14 @@ export function startNextSeason(state) {
   state.postseason = null;
   state.schedule = buildSchedule(state.teams.map(t => t.id), state.year, rng);
   state.rngState = rng.state;
+  state.stints = {};
+  if (state.contracts) {
+    ensureContracts(state);
+    refreshInSeasonForeignPool(state);
+    for (const p of Object.values(state.players)) if (p.teamId && !p.retired) syncLegacySalary(state, p);
+    if (state.market) { state.market.foreignReplacements = {}; state.market.proposals = []; state.market.pendingTrade = null; state.market.rejected = {}; }
+    state.offseason = null;
+  }
   news(state, state.schedule[0].date, `${state.year} 시즌이 시작됩니다.`);
 }
 
@@ -461,11 +496,13 @@ export { calcOvr, buildDepth };
 export function teamStats(state) {
   const out = {};
   for (const t of state.teams) out[t.id] = { teamId: t.id, bat: emptyBatStats(), pit: emptyPitStats() };
-  for (const s of Object.values(state.seasonStats)) {
-    const o = out[s.teamId];
-    if (!o) continue;
-    const { g: _g, ...b } = s.bat; addInto(o.bat, b);
-    const { g: _pg, ...p } = s.pit; addInto(o.pit, p);
+  for (const id of Object.keys(state.seasonStats)) {
+    for (const s of seasonSplits(state, id)) {
+      const o = out[s.teamId];
+      if (!o) continue;
+      const { g: _g, ...b } = s.bat; addInto(o.bat, b);
+      const { g: _pg, ...p } = s.pit; addInto(o.pit, p);
+    }
   }
   for (const t of state.teams) {
     const o = out[t.id], r = t.record;

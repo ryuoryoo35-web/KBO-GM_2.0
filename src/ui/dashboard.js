@@ -3,7 +3,8 @@ import { esc, teamChip, playerLink, toast } from './dom.js';
 import { userTeam, getTeam } from '../core/game-state.js';
 import { standings, nextUserGame } from '../core/season.js';
 import { dateLabel } from '../core/calendar.js';
-import { store, advance, advanceToEnd, nextSeason } from './store.js';
+import { store, advance, advanceToEnd, nextSeason, advanceOffseason } from './store.js';
+import { teamStats } from '../core/season.js';
 import { fmt3, fmt2, avg, era, ops } from '../core/stats.js';
 import { emptyBatStats, emptyPitStats } from '../engines/player.js';
 import { addInto } from '../core/stats.js';
@@ -22,13 +23,27 @@ function controls(s) {
   if (s.phase === 'postseason') {
     return `<div class="actions"><button class="btn primary" data-act="day">포스트시즌 다음 경기</button><button class="btn ghost" data-act="end">우승팀 결정까지</button></div>`;
   }
-  return `<div class="actions"><button class="btn primary" data-act="next">${s.year + 1} 시즌 시작</button></div>
-    <p class="muted small">다음 시즌으로 넘어가면 선수 성장·노화, 은퇴, 신인 자동 입단이 반영됩니다. (FA·드래프트·연봉 협상은 다음 개발 단계에서 추가됩니다)</p>`;
+  const off = s.offseason, m = s.market;
+  if (off && !off.done) {
+    const pend = (m.renewals || []).filter(id => m.negotiations[id]?.status === 'open').length;
+    const props = (m.proposals || []).filter(x => x.status === 'open').length;
+    return `<div class="actions">
+      <button class="btn primary" data-act="off1">오프시즌 1일 진행</button>
+      <button class="btn" data-act="off7">7일 진행</button>
+      <button class="btn ghost" data-act="offEnd">시장 마감까지</button>
+      <a class="btn" href="#/front/fa">FA 시장</a><a class="btn" href="#/front/contracts">계약 현황</a>
+    </div>
+    <p class="small">이적 시장 ${m.day}/${off.days}일차 · 남은 FA ${m.fa.length}명 · 외국인 후보 ${m.foreignPool.filter(id => !s.players[id]?.teamId).length}명 · 연봉 협상 대기 <b>${pend}명</b>${props ? ` · <a href="#/front/trade">트레이드 제안 ${props}건</a>` : ''}</p>
+    <p class="muted small">시장이 마감될 때까지 연봉 협상을 끝내지 못한 선수는 연봉 조정(구단·선수 제시액의 중간값, 게임 규칙)으로 계약됩니다. 외국인 재계약을 결정하지 않으면 계약이 종료됩니다.</p>`;
+  }
+  return `<div class="actions"><button class="btn primary" data-act="next">${s.year + 1} 시즌 시작</button><a class="btn" href="#/front/log">이번 오프시즌 이적 기록</a></div>
+    <p class="muted small">다음 시즌으로 넘어가면 신인 자동 입단(드래프트는 이후 단계)과 새 일정이 반영됩니다. 성장·노화·은퇴와 이적 시장은 오프시즌에 이미 처리되었습니다.</p>`;
 }
 
 function teamSummary(s, t) {
-  const bat = emptyBatStats(), pit = emptyPitStats();
-  for (const st of Object.values(s.seasonStats)) if (st.teamId === t.id) { addInto(bat, st.bat); addInto(pit, st.pit); }
+  // 시즌 중 이적한 선수의 기록은 구단별 구간으로 나누어 합산 (teamStats)
+  const ts = teamStats(s)[t.id];
+  const bat = ts.bat, pit = ts.pit;
   const rows = standings(s);
   const me = rows.find(r => r.team.id === t.id);
   const g = t.record.w + t.record.l + t.record.t;
@@ -106,7 +121,7 @@ export function render(s) {
   </div>
   <div class="grid2">
     <div class="card"><h3>리그 순위</h3>${miniStandings(s, t)}</div>
-    <div class="card"><h3>뉴스</h3><ul class="list news">${news.map(n => `<li><small class="muted">${esc(n.date ? dateLabel(n.date) : '')}</small> ${esc(n.text)}</li>`).join('') || '<li class="muted">소식 없음</li>'}</ul>
+    <div class="card"><h3>뉴스</h3><ul class="list news">${news.map(n => `<li><small class="muted">${esc(n.date ? (/^\d{4}-\d{2}-\d{2}$/.test(n.date) ? dateLabel(n.date) : n.date) : '')}</small> ${esc(n.text)}</li>`).join('') || '<li class="muted">소식 없음</li>'}</ul>
       ${injured.length ? `<h4>부상자</h4><ul class="list">${injured.map(p => `<li>${playerLink(p)} · ${esc(p.injury.name)} (${esc(p.injury.phase || "치료")}, ${daysLeft(p.injury)}일)</li>`).join('')}</ul>` : ''}
     </div>
   </div>`;
@@ -129,6 +144,9 @@ export function bind(root, s) {
       else if (act === 'month') await advance(30, { onProgress });
       else if (act === 'end') await advanceToEnd({ onProgress });
       else if (act === 'next') { nextSeason(); toast(`${store.state.year} 시즌을 시작합니다.`); }
+      else if (act === 'off1') advanceOffseason(1);
+      else if (act === 'off7') advanceOffseason(7);
+      else if (act === 'offEnd') { advanceOffseason(Infinity); toast('이적 시장이 마감되었습니다.'); }
     } catch (e) { console.error(e); toast(`오류: ${e.message}`, 5000); root.querySelectorAll('[data-act]').forEach(x => (x.disabled = false)); }
   }));
 }

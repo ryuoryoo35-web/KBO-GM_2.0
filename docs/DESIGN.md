@@ -86,6 +86,16 @@ state = {
 
 - 부상(`engines/injury.js`): 근육·햄스트링·어깨·팔꿈치·손목·허리·발목·무릎 8부위 × 경미/보통/심각. 위험 요인은 나이·피로·최근 7일 출전·투구수·최근 1년 부상 이력·복귀 직후 재발 기간·부상 성향·내구성·회복력. 치료 → 재활(남은 기간 30%) → 복귀, 회복 속도는 회복력·나이에 따라 다릅니다.
 - 성장(`engines/development.js`): 현재 능력·잠재력·나이(선수별 전성기 나이)·출전 비중·훈련 방향·코치 능력·부상 결장·사기·1군 경력을 반영. 한 시즌 능력치 변화 상한 7, 상위권(72 이상) 성장 체감, 15% 정체·5% 급성장. 노화는 구속·체력·수비·주력부터.
+## 4-2. 프런트 오피스 (v0.3)
+- `data/league-rules.js`: 리그 규정 기본값(`state.rules`로 복사, 세이브마다 변경 가능). 출처 확인 값은 `RULE_SOURCES`에 출처·연도, 미확인 값은 `verified:false` 게임 기본 규칙.
+- `engines/contracts.js`: 계약 생성·조회·종료, 시장 가치·보류 선수 연봉, 잔여 보장액, 재정(예산·지출 분류·일별 연봉 지급), 샐러리캡 산입(외국인·신인 제외 상위 40명)·제재금, FA 자격·등급·보상금, 방출 미리보기.
+- `engines/negotiation.js`: 성격 → 선호 가중치, 요구 조건, 제안 효용(금액·기간·보장·전력·출전·의리·연고지·만족도), 협상 라운드(인내심), FA 선택.
+- `engines/trade.js`: 전략별 선수 가치, 패키지 수량 할인, 검증, AI 판단·역제안, 실행(계약 승계), 시즌 중 이적 기록 구간(`state.stints`, `seasonSplits`).
+- `engines/foreign.js`: 외국인 후보 생성, 스카우팅 오차(고정 시드), 보유 한도·금액 상한, 첫 시즌 적응.
+- `core/front-office.js`: 일정 연결(정규시즌 일별 처리, 시즌 정산, 오프시즌 개장·일 단위 진행·마감), AI 운영, 웨이버, 사용자 행동 API. 프런트 난수는 `state.foRngState`로 경기 난수와 분리.
+- 상태(v4 추가): `rules`, `contracts{id}`, `seq`, `market{fa, foreignPool, freeAgents, offers, status, negotiations, renewals, waivers, scouting, proposals, pendingTrade}`, `offseason`, `transactions`, `tradeHistory`, `stints`, `team.finance{budget, years, ledger, capHistory, overStreak}`, 선수 `contractId·contractHistory·education·faService·regDays·faCount·satisfaction·prefs·teamHistory`.
+- 시즌 흐름: 시즌 종료 → 옵션·캡 정산·FA 시즌 인정 → 성장·노화·은퇴(경기 난수 그대로) → 오프시즌 시장(21일) → 다음 시즌(신인 입단·계약 부여·시즌 중 외국인 후보 보충).
+
 ## 5. 시즌
 
 - 일정: 라운드로빈 6사이클(3연전 4번 + 2연전 2번) → 팀당 144경기, 팀 간 16경기(홈 8·원정 8). 월요일 휴식, 7월 올스타 휴식.

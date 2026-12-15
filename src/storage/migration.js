@@ -2,6 +2,7 @@
 import { SAVE_VERSION } from '../core/game-state.js';
 import { upgradePlayerToV2 } from '../engines/player.js';
 import { buildDepth } from '../engines/ai.js';
+import { initFrontOffice } from '../core/front-office.js';
 
 /** MIGRATIONS[n] : 버전 n → n+1 변환 */
 export const MIGRATIONS = {
@@ -30,6 +31,21 @@ export const MIGRATIONS = {
       }
     }
     return { ...s, version: 3 };
+  },
+  // 3 → 4: 계약·재정·이적 시장 (v0.3). 기존 선수의 연봉(salary)·외국인 여부를 바탕으로 계약을 만들고,
+  //        구단 재정·리그 규정 설정·시장 데이터를 추가한다. 세이브의 seed 로 정해지는 결정적 변환.
+  3: s => {
+    for (const t of s.teams || []) {
+      if (t.id === 'GIA' && t.strategy === 'balanced') t.strategy = 'frugal'; // v0.3에서 재정 안정형 구단 추가
+      t.strategy = t.strategy || 'balanced';
+      t.wealth = t.wealth || 'MID';
+    }
+    s.seed = s.seed ?? 1;
+    initFrontOffice(s);
+    // 시즌 도중 세이브: 지금까지의 1군 등록일수 추정(1군 선수는 경과 일정 × 평균 간격 1.3일)
+    if (s.phase === 'regular') for (const p of Object.values(s.players)) if (p.teamId && p.squad === '1군') p.regDays = Math.round((s.dayIndex || 0) * 1.3);
+    for (const p of Object.values(s.players)) p.career = p.career || [];
+    return { ...s, version: 4 };
   }
 };
 
