@@ -100,7 +100,7 @@ export const FINANCE_RULES = {
   },
   // ---- 코칭스태프 기준 연봉(만원/년, 능력 50 기준. 능력 15 오를 때마다 2배) ----
   staffSalary: {
-    base: { value: { manager: 30000, head: 14000, pitching: 12000, hitting: 12000, fielding: 9000, running: 8000, farm: 10000, scout: 8000, data: 8000, trainer: 7000 }, verified: false, note: '보직별 기준 연봉. 실제 KBO 코치 연봉은 확인하지 못함' },
+    base: { value: { manager: 30000, head: 14000, pitching: 12000, hitting: 12000, fielding: 9000, running: 8000, battery: 8000, farm: 10000, farmPitching: 7000, farmHitting: 7000, scout: 8000, data: 8000, trainer: 7000 }, verified: false, note: '보직별 기준 연봉. 실제 KBO 코치 연봉은 확인하지 못함' },
     doublingPoints: { value: 15, verified: false }
   },
   // ---- 모기업 지원 조정 · 경제 지수 · 신용 ----

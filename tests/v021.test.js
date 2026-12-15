@@ -1,5 +1,12 @@
 // v0.2.1: 장기 득점 추세 · 피로 회복 · 세이브/블론세이브 규칙 · 대타 · 대주자 · 히트앤런
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+// 6시즌 장기 시뮬레이션은 기온을 22℃로 고정해 측정한다(월별 기온에 따른 비거리 변화를 빼고 피로 누적만 확인).
+// 난수 소비는 그대로라 다른 경기 흐름은 바뀌지 않는다. 다른 테스트는 실제 월별 기온 그대로.
+const weatherCtl = vi.hoisted(() => ({ neutralTemp: false }));
+vi.mock('../src/engines/match.js', async importOriginal => {
+  const actual = await importOriginal();
+  return { ...actual, makeWeather: (rng, stadium, month) => actual.makeWeather(rng, stadium, weatherCtl.neutralTemp ? 0 : month) };
+});
 import { createRng } from '../src/core/rng.js';
 import { createNewGame } from '../src/core/game-state.js';
 import { simDay, simPostseasonGame, startNextSeason, dailyRecovery } from '../src/core/season.js';
@@ -33,6 +40,7 @@ const GAMES = tracedGames(150, 9000);
 const sideOf = (box, top) => (top ? box.away : box.home); // 공격 팀
 
 describe('장기 시뮬레이션 안정성 (6시즌)', () => {
+  weatherCtl.neutralTemp = true; // 기온 고정(월 정보 없음 → 기준 기온 22℃)
   const s = createNewGame({ seed: 314, userTeamId: 'TWI' });
   const seasons = [];
   for (let y = 0; y < 6; y++) {
@@ -54,6 +62,7 @@ describe('장기 시뮬레이션 안정성 (6시즌)', () => {
     let g = 0; while (s.phase === 'postseason' && g++ < 40) simPostseasonGame(s);
     if (y < 5) startNextSeason(s);
   }
+  weatherCtl.neutralTemp = false;
   it('시즌 내 초반·중반·후반 득점 차이가 작다 (피로 누적으로 후반에 득점이 오르지 않음)', () => {
     // 한 시즌 구간(약 480 팀·경기)의 표본 오차를 감안해 개별 시즌은 0.75점, 6시즌 평균 차이는 0.3점 이내
     for (const x of seasons) {
@@ -203,8 +212,10 @@ describe('대타·대주자', () => {
       expect(new Set(ids).size).toBe(9);
       expect(new Set(side.lineup.map(l => l.pos)).size).toBe(9);
       for (const l of side.lineup) if (l.pos !== 'DH') expect(side.defense[l.pos]).toBe(l.id);
-      for (const x of side.subs) {
-        const later = side.subs.filter(y => y.order === x.order).pop();
+      // v0.6: 대수비(dsubs 의 DEF)도 같은 타순 자리를 이어받으므로 함께 확인
+      const all = [...side.subs, ...(side.dsubs || []).filter(d => d.type === 'DEF')].sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
+      for (const x of all) {
+        const later = all.filter(y => y.order === x.order).pop();
         if (later === x) expect(side.lineup[x.order - 1].id).toBe(x.in);
       }
       expect(side.defense.C).toBeTruthy();

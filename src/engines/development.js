@@ -60,9 +60,13 @@ export function developPlayer(rng, p, ctx = {}) {
   const trainFocus = new Set(TRAIN_TARGETS[ctx.training] || []); // 훈련 프로그램 집중 능력치(타고난 성장 방향보다 약하게)
   const changes = {};
   const coachFor = k => (BAT_KEYS.includes(k) ? coach.hitting : FIELD_KEYS.includes(k) ? coach.fielding : PIT_KEYS.includes(k) || k === 'stamina' ? coach.pitching : 50) ?? 50;
+  // v0.6: 담당 코치(타격코치 → 타격 능력, 투수코치 → 구위·변화구·제구, 수비·배터리코치 → 수비)의 능력별 배율(ctx.coachW)
+  //       나이·훈련 프로그램 일치에 따라 크기가 다르고, 성장량 자체가 잠재력 여유·출전 시간에 비례
+  const cw = ctx.coachW;
+  const coachMult = k => (cw && cw[k] ? (growth >= 0 ? cw[k].up : cw[k].down) : 1 + ((coachFor(k) - 50) / 30) * 0.15 * Math.sign(growth));
   const apply = (obj, k, mult = 1) => {
     if (obj[k] == null) return;
-    const w = (focus.has(k) ? 1.4 : trainFocus.has(k) ? 1.2 : 1) * (1 + ((coachFor(k) - 50) / 30) * 0.15 * Math.sign(growth));
+    const w = (focus.has(k) ? 1.4 : trainFocus.has(k) ? 1.2 : 1) * coachMult(k);
     let d = growth * mult * w + rng.normal(0, 1.3 * vol) + (ctx.side?.[k] || 0) * sideScale;
     d = clamp(d, -MAX_DELTA, MAX_DELTA);
     const cap = p.potRatings?.[k];
@@ -81,8 +85,10 @@ export function developPlayer(rng, p, ctx = {}) {
       const nv = Math.round(clamp(p.pitch.stamina + ds, 1, 100)); if (nv !== p.pitch.stamina) changes.stamina = nv - p.pitch.stamina; p.pitch.stamina = nv;
     }
     // 구종별 위력·제구는 투수 전체 구위·제구 변화를 따라가되 구종마다 약간씩 다르게
+    // v0.6: 구종 지도(투수코치 구종·변화구 지도, 2군은 2군 투수코치) — 젊은 투수의 변화구 위력 발전
+    const ars = ctx.arsenal != null ? ((ctx.arsenal - 50) / 30) * 0.9 * (ctx.ageF ?? 1) : 0;
     for (const x of p.pitch.pitches) {
-      x.power = Math.round(clamp(x.power + (changes.stuff || 0) * 0.8 + rng.normal(0, 1) + (ctx.training === 'breaking' && x.type !== 'FB' && p.age <= 29 ? 1.2 * trainMult : 0), 1, 100));
+      x.power = Math.round(clamp(x.power + (changes.stuff || 0) * 0.8 + rng.normal(0, 1) + (ctx.training === 'breaking' && x.type !== 'FB' && p.age <= 29 ? 1.2 * trainMult : 0) + (x.type !== 'FB' && p.age <= 30 ? ars : 0), 1, 100));
       x.control = Math.round(clamp(x.control + (changes.control || 0) * 0.8 + rng.normal(0, 1), 1, 100));
     }
     let dv = clamp(p.age <= 24 ? rng.normal(0.4, 0.9) : p.age >= 31 ? rng.normal(-0.9, 0.7) : rng.normal(0, 0.5), -3, 3);
@@ -91,16 +97,23 @@ export function developPlayer(rng, p, ctx = {}) {
     p.pitch.velocity = Math.round(clamp(p.pitch.velocity + dv, 120, 165));
     for (const x of p.pitch.pitches) x.velo = Math.round(x.velo + dv);
     // 신인급 투수는 가끔 새 구종 습득
-    if (p.age <= 27 && p.pitch.pitches.length < 5 && rng.chance(ctx.training === 'breaking' ? 0.2 : 0.08)) {
+    if (p.age <= 27 && p.pitch.pitches.length < 5 && rng.chance((ctx.training === 'breaking' ? 0.2 : 0.08) * (ctx.arsenal != null ? clamp(1 + (ctx.arsenal - 50) / 50, 0.5, 1.6) : 1))) {
       const have = new Set(p.pitch.pitches.map(x => x.type));
       const cand = ['SL', 'CB', 'CH', 'FO'].filter(t => !have.has(t));
       if (cand.length) { const t = rng.pick(cand); p.pitch.pitches.push({ type: t, name: { SL: '슬라이더', CB: '커브', CH: '체인지업', FO: '포크볼' }[t], velo: p.pitch.velocity - 13, power: 40, control: 40, usage: 0 }); setUsage(null, p.pitch.pitches); changes.newPitch = t; }
     }
   } else {
     for (const k of BAT_KEYS) apply(p.bat, k);
-    const runDelta = p.age <= 26 ? 0.3 : -1 - Math.max(0, p.age - 30) * 0.35;
+    // v0.6: 주루코치 — 젊은 선수 주루 성장, 나이 든 선수 하락 완화
+    const rc = ctx.running != null ? (ctx.running - 50) / 30 : 0;
+    const runDelta = (p.age <= 26 ? 0.3 + rc * 0.4 : -1 - Math.max(0, p.age - 30) * 0.35 + rc * 0.15);
     for (const k of RUN_KEYS) { const d = clamp(runDelta + rng.normal(0, 1), -MAX_DELTA, MAX_DELTA); const nv = Math.round(clamp(p.bat[k] + d, 1, 100)); if (nv !== p.bat[k]) changes[k] = nv - p.bat[k]; p.bat[k] = nv; }
     for (const k of FIELD_KEYS) apply(p.field, k, growth > 0 ? 1 : 0.7);
+    // v0.6: 포수 프레이밍·리드는 배터리코치 지도(난수 대신 성장량·코치 능력으로 결정)
+    if (p.pos === 'C' && ctx.catching != null && p.field.framing != null) {
+      const df = Math.round(clamp(growth * 0.5 * (1 + ((ctx.catching - 50) / 30) * 0.3) + ((ctx.catching - 50) / 30) * 0.6 * (ctx.ageF ?? 1), -3, 3));
+      if (df) { p.field.framing = Math.round(clamp(p.field.framing + df, 1, 100)); changes.framing = df; }
+    }
     // 좌우 상대 능력은 타고난 성향에 가까워 크게 변하지 않음 (작은 변동 + 평균 회귀) — 장기 시뮬레이션에서 누적 상승을 막기 위함
     for (const k of ['vsL', 'vsR']) p.bat[k] = Math.round(clamp(p.bat[k] + rng.normal(0, 1) - (p.bat[k] - 51.5) * 0.1, 1, 100));
     p.bat.style = battingStyleOf(p.bat);

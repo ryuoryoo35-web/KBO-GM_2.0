@@ -202,7 +202,7 @@ export function calcOvr(p) {
 }
 
 export function emptyBatStats() {
-  return { g: 0, ph: 0, pr: 0, pa: 0, ab: 0, r: 0, h: 0, d2: 0, d3: 0, hr: 0, rbi: 0, bb: 0, ibb: 0, so: 0, kl: 0, hbp: 0, sf: 0, sh: 0, sb: 0, cs: 0, pk: 0, oob: 0, gidp: 0, e: 0, pb: 0 };
+  return { g: 0, ph: 0, pr: 0, ds: 0, pa: 0, ab: 0, r: 0, h: 0, d2: 0, d3: 0, hr: 0, rbi: 0, bb: 0, ibb: 0, so: 0, kl: 0, hbp: 0, sf: 0, sh: 0, sb: 0, cs: 0, pk: 0, oob: 0, gidp: 0, e: 0, pb: 0 };
 }
 export function emptyPitStats() {
   return { g: 0, gs: 0, w: 0, l: 0, sv: 0, hld: 0, bs: 0, outs: 0, bf: 0, h: 0, r: 0, er: 0, bb: 0, so: 0, kl: 0, hr: 0, hbp: 0, wp: 0, pko: 0, pitches: 0, cg: 0, sho: 0 };

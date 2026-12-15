@@ -4,7 +4,8 @@ import { upgradePlayerToV2 } from '../engines/player.js';
 import { buildDepth } from '../engines/ai.js';
 import { initFrontOffice } from '../core/front-office.js';
 import { initYouthSystem } from '../core/youth.js';
-import { initClubs } from '../core/club.js';
+import { initClubs, syncStaffEffects } from '../core/club.js';
+import { initPeople } from '../core/coaching.js';
 import { DEFAULT_RULES } from '../data/league-rules.js';
 import { amRng, saveAmRng, generateAmateur, addSeasonLine, amateurSeasonLine, syncAmateurFields, migrateAmateurFields } from '../engines/amateur.js';
 
@@ -93,6 +94,13 @@ export const MIGRATIONS = {
   6: s => {
     initClubs(s);
     return { ...s, version: 7 };
+  },
+  // v7 → v8: 감독·코칭스태프 인물(영구 ID·능력·성향·경력), 새 직책(배터리·2군 투수/타격코치), 팀 전술 항목, 선수단 분위기.
+  // 기존 코치 계약의 능력·연봉·기간과 투수 교체 성향(hook)은 그대로 옮긴다. 선수·구단 ID·계약·기록은 건드리지 않는다. 난수를 쓰지 않는다.
+  7: s => {
+    initPeople(s);
+    for (const t of s.teams) if (t.club) syncStaffEffects(t);
+    return { ...s, version: 8 };
   }
 };
 

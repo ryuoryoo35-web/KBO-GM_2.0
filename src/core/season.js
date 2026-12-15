@@ -17,6 +17,10 @@ import { farmShare } from '../engines/farm.js';
 import { clubDay, clubPostseasonGame, closeClubSeason, openClubYear, clubSeasonStart, injuryMult, healMult } from './club.js';
 import { devContext, snapshot, recordGrowth } from '../engines/training.js';
 import { ruleValue, DEFAULT_RULES } from '../data/league-rules.js';
+import { staffWeekly, staffSeasonEnd, staffOffseason, staffSeasonStart } from './coaching.js';
+import { recordPlayingTime, clubhouseDaily } from './clubhouse.js';
+import { aiTacticsReview, accumulateTactics } from './manager-ai.js';
+import { takeLiveBox } from './live-game.js';
 
 export const SEASON_GAMES = 144;
 export const FARM_GROWTH_WEIGHT = 0.25;
@@ -124,6 +128,8 @@ function postGame(state, box, rng, date) {
     }
     for (const b of side.batters) {
       const p = state.players[b.id];
+      // v0.6 최근 성적(감독 라인업 판단): 경기 가중 출루·장타 지표의 지수 평균
+      if (b.pa > 0) { const v = (0.7 * (b.bb + b.hbp) + 0.9 * (b.h - b.d2 - b.d3 - b.hr) + 1.25 * b.d2 + 1.6 * b.d3 + 2 * b.hr) / b.pa - 0.32; p.form = Math.round(clamp((p.form || 0) * 0.88 + v * 0.12, -0.2, 0.2) * 1000) / 1000; }
       p.recentGames = [...(p.recentGames || []), dayNo].slice(-7);
       p.fatigue = Math.min(100, (p.fatigue || 0) + (b.pos === 'C' ? 13 : b.pos === 'DH' ? 3 : 6));
       hurt(p, { workload: b.pos === 'C' ? 1.2 : 1, gamesLast7: p.recentGames.filter(d => dayNo - d < 7).length });
@@ -174,11 +180,12 @@ export function playGame(state, game, rng, { date, maxInnings = 11, keepLog = fa
   const home = findTeam(state, game.home), away = findTeam(state, game.away);
   const dayNo = state.dayNo || 0;
   const spH = pickStarter(home, state.players, dayNo), spA = pickStarter(away, state.players, dayNo);
-  const planH = gamePlan(home, state.players, spH, state.players[spA]?.throws, dayNo);
-  const planA = gamePlan(away, state.players, spA, state.players[spH]?.throws, dayNo);
+  const importance = gameImportance(state, game);
+  const planH = gamePlan(home, state.players, spH, state.players[spA]?.throws, dayNo, { state, importance });
+  const planA = gamePlan(away, state.players, spA, state.players[spH]?.throws, dayNo, { state, importance });
   const stadium = getStadium(home.stadium);
   const weather = makeWeather(rng, stadium, monthOf(date));
-  const box = simulateGame({ home: planH, away: planA, players: state.players, rng, stadium, weather, maxInnings, log: keepLog, trace, importance: gameImportance(state, game) });
+  const box = simulateGame({ home: planH, away: planA, players: state.players, rng, stadium, weather, maxInnings, log: keepLog, trace, importance });
   box.id = game.id; box.date = date; box.stadium = stadium.name;
   return box;
 }
@@ -206,11 +213,14 @@ export function simDay(state) {
   for (const g of day.games) {
     if (g.played) continue;
     const keepLog = g.home === state.userTeamId || g.away === state.userTeamId;
-    const box = playGame(state, g, rng, { date: day.date, keepLog });
+    // v0.6: 사용자가 직접 지휘한 경기는 그 결과를 그대로 쓴다(지휘 중이면 남은 부분은 감독 AI)
+    const box = (keepLog && takeLiveBox(state, g.id)) || playGame(state, g, rng, { date: day.date, keepLog });
     applyBoxToStats(state, box);
     applyTeamResult(findTeam(state, g.home), box.home, box.away.runs);
     applyTeamResult(findTeam(state, g.away), box.away, box.home.runs);
     postGame(state, box, rng, day.date);
+    recordPlayingTime(state, box, state.dayNo || 0);
+    accumulateTactics(state, box);
     g.played = true;
     const sum = gameSummary(box); delete sum._p;
     state.results[g.id] = sum;
@@ -223,6 +233,9 @@ export function simDay(state) {
   dailyRecovery(state, rng);
   frontDaily(state);
   clubDay(state, day, boxesToday); // v0.5: 관중·입장권·상품·운영비·스폰서·중계권·팬 만족도
+  clubhouseDaily(state); // v0.6: 선수단 분위기·감독과 선수 관계
+  if (state.dayIndex % 7 === 6) staffWeekly(state); // v0.6: 감독 경질 압박(기대 대비 성적)
+  if (state.dayIndex % 30 === 29) aiTacticsReview(state); // v0.6: AI 감독 전술 조정
   youthDaily(state); // v0.4: 2군 경기 · 전환 훈련 · AI 스카우팅
   state.dayIndex += 1;
   state.rngState = rng.state;
@@ -280,9 +293,11 @@ export function simPostseasonGame(state) {
   const lastDate = state.schedule[state.schedule.length - 1].date;
   const date = lastDate; // 포스트시즌 날짜는 표시용으로 정규시즌 종료일 이후 순번 사용
   const keepLog = game.home === state.userTeamId || game.away === state.userTeamId;
-  const box = playGame(state, game, rng, { date, maxInnings: 15, keepLog });
+  const box = (keepLog && takeLiveBox(state, game.id)) || playGame(state, game, rng, { date, maxInnings: 15, keepLog });
   box.postseason = s.name; box.gameNo = n + 1;
   postGame(state, box, rng, date);
+  recordPlayingTime(state, box, state.dayNo || 0);
+  accumulateTactics(state, box);
   dailyRecovery(state, rng);
   clubPostseasonGame(state, box); // v0.5: 포스트시즌 입장 수입(배당 풀)·상품·운영비
   state.boxes[game.id] = box;
@@ -405,11 +420,13 @@ function finalizeSeason(state) {
     awards
   });
   closeSeasonFront(state, awards);
+  staffSeasonEnd(state); // v0.6: 감독 평가·명성·경질 압박·포스트시즌 보너스·지도자 경력
   closeClubSeason(state); // v0.5: 중계권·포스트시즌 배당, 스폰서 보너스, 구단주 평가, 팬·인기도, 시즌 재정 기록
   state.phase = 'offseason';
   // v0.3: 성장·노화·은퇴를 오프시즌 시작 시점에 처리한 뒤(경기 난수 스트림 그대로 사용) 이적 시장을 연다
   offseasonDevelopment(state);
   youthOffseason(state); // v0.4: 신인 계약 마감·입단, 육성 선수, 아마추어 학년 진행, AI 육성 계획
+  staffOffseason(state); // v0.6: 지도자 나이·능력·은퇴·은퇴 선수 전향, AI 감독 교체
   openClubYear(state); // v0.5: 새 회계 연도 예산·스폰서·코치 계약·AI 재정 결정 (FA 시장 전에 예산 확정)
   openOffseason(state);
 }
@@ -458,6 +475,7 @@ export function startNextSeason(state) {
   // 이전 버전 세이브(오프시즌 처리 전 저장)도 같은 순서로 처리
   offseasonDevelopment(state);
   youthOffseason(state);
+  staffOffseason(state);
   openClubYear(state);
   if (state.contracts && !state.offseason) openOffseason(state);
   if (state.offseason && !state.offseason.done) finishOffseason(state);
@@ -504,6 +522,7 @@ export function startNextSeason(state) {
   }
   youthSeasonStart(state);
   clubSeasonStart(state); // v0.5
+  staffSeasonStart(state); // v0.6: 사용자 구단 코칭스태프 공석 임시 선임
   news(state, state.schedule[0].date, `${state.year} 시즌이 시작됩니다.`);
 }
 

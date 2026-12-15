@@ -13,19 +13,11 @@ import {
   dailyTeamCosts, debtOf, creditLimit, monthlyInterest, budgetUsage, fiscalYear, spendingRoom, econIndex
 } from '../engines/finance.js';
 import { WEALTH_BUDGET, rulesOf, totalPayroll, financeSummary, roundMoney } from '../engines/contracts.js';
+import { ROLE_DEFS } from '../data/manager-data.js';
+import { marketFor, hirePerson, roleRating, setStaffSyncHook, aiFillVacancies, askSalary } from './coaching.js';
 
-export const STAFF_ROLES = {
-  manager: { label: '감독', base: 30000 },
-  head: { label: '수석코치', base: 14000 },
-  pitching: { label: '투수코치', base: 12000 },
-  hitting: { label: '타격코치', base: 12000 },
-  fielding: { label: '수비코치', base: 9000 },
-  running: { label: '주루코치', base: 8000 },
-  farm: { label: '2군 감독', base: 10000 },
-  scout: { label: '스카우트 팀장', base: 8000 },
-  data: { label: '데이터 분석 팀장', base: 8000 },
-  trainer: { label: '트레이너 팀장', base: 7000 }
-};
+// v0.6: 직책은 data/manager-data.js ROLE_DEFS (배터리코치·2군 투수/타격코치 추가, 트레이너 팀장 → 재활·컨디셔닝 코치)
+export const STAFF_ROLES = Object.fromEntries(Object.entries(ROLE_DEFS).map(([k, v]) => [k, { label: v.label, base: v.base }]));
 export const STAFF_KEYS = Object.keys(STAFF_ROLES);
 /** 보직 기준 연봉(설정값 staffSalary.base) */
 const roleBase = (state, role) => fr(state, 'staffSalary.base')[role] ?? STAFF_ROLES[role].base;
@@ -70,7 +62,7 @@ export function initClub(state, t) {
   const fac = t.facilities || {};
   const wl = wealth === 'HIGH' ? 4 : wealth === 'LOW' ? 2 : 3;
   const co = t.coaches || { hitting: 50, pitching: 50, fielding: 50, development: 50 };
-  const ratings = { manager: 50, head: co.development, pitching: co.pitching, hitting: co.hitting, fielding: co.fielding, running: co.fielding, farm: co.development, scout: 50, data: 50, trainer: 50 };
+  const ratings = { manager: 50, head: co.development, pitching: co.pitching, hitting: co.hitting, fielding: co.fielding, running: co.fielding, battery: co.fielding, farm: co.development, farmPitching: co.pitching, farmHitting: co.hitting, scout: 50, data: 50, trainer: 50 };
   t.club = {
     cash: fr(state, 'startCash')[wealth] ?? 1000000,
     market: fr(state, 'market')[t.city] ?? 1,
@@ -121,6 +113,7 @@ export function initClubs(state) {
 export function syncStaffEffects(t) {
   const st = {};
   for (const s of t.club.staff) st[s.role] = s.rating;
+  for (const r of ['hitting', 'pitching', 'fielding', 'running', 'farm', 'head']) st[r] ??= 35;
   const mgr = ((st.manager ?? 50) - 50) * 0.1;
   t.coaches = {
     hitting: Math.round(clamp((st.hitting ?? 50) + mgr, 20, 80)),
@@ -129,13 +122,14 @@ export function syncStaffEffects(t) {
     development: Math.round(clamp(((st.farm ?? 50) + (st.head ?? 50)) / 2 + mgr, 20, 80))
   };
 }
+setStaffSyncHook(t => syncStaffEffects(t));
 /** 시설 레벨 → v0.4 표시용 시설 수치(20~80) */
 export function syncLegacyFacilities(t) {
   const f = t.club.facilities;
   t.facilities = { training: Math.round(clamp(50 + ((f.indoor + f.outdoor + f.weight) / 3 - 3) * 10, 20, 80)), medical: Math.round(clamp(50 + (f.medical - 3) * 10, 20, 80)) };
 }
 export const staffOf = (t, role) => t.club?.staff.find(s => s.role === role) || null;
-const staffRating = (t, role) => staffOf(t, role)?.rating ?? 50;
+const staffRating = (t, role) => staffOf(t, role)?.rating ?? (t?.club ? 35 : 50); // v0.6: 공석이면 '코치 없음' 수준
 /** 트레이너 팀장 + 의료 시설: 부상 위험 배율 / 회복 속도 배율 */
 export const injuryMult = (t, state = null) => (t?.club ? clamp(facilityEffects.injuryRisk(t, state) * (1 - (staffRating(t, 'trainer') - 50) * 0.003), 0.7, 1.3) : 1);
 export const healMult = (t, state = null) => (t?.club ? clamp(facilityEffects.healSpeed(t, state) * (1 + (staffRating(t, 'trainer') - 50) * 0.003), 0.75, 1.3) : 1);
@@ -411,8 +405,9 @@ function completeFacilityProjects(state, t) {
 }
 
 // ---------------- 코칭스태프 ----------------
-/** 역할별 후보 3명(능력·요구 연봉·계약 기간). 연도마다 결정적으로 바뀐다 */
+/** 직책별 영입 후보(v0.6: FA 지도자 시장의 실제 인물). 인물 데이터가 없는 이전 상태면 v0.5 방식(해시 후보) */
 export function staffCandidates(state, t, role) {
+  if (state.people) return marketFor(state, t, role, { limit: 6 });
   const year = fiscalYear(state);
   const out = [];
   for (let i = 0; i < 3; i++) {
@@ -425,7 +420,8 @@ export function staffCandidates(state, t, role) {
   return out;
 }
 /** 코치 교체: 기존 계약 잔여 연봉은 해지 보상으로 지급 */
-export function hireStaff(state, teamId, role, candidateId) {
+export function hireStaff(state, teamId, role, candidateId, opts = {}) {
+  if (state.people) return hirePerson(state, teamId, role, candidateId, opts);
   const t = team(state, teamId);
   const c = t.club;
   const cand = staffCandidates(state, t, role).find(x => x.id === candidateId);
@@ -451,8 +447,10 @@ export function renewStaff(state, teamId, role, years = 2) {
   const s = staffOf(t, role);
   if (!s) throw new Error('코치를 찾을 수 없습니다.');
   const year = fiscalYear(state);
-  s.salary = roundMoney(staffSalary(role, s.rating, state) * 1.03);
+  const person = state.people?.[s.id];
+  s.salary = roundMoney((person ? askSalary(state, person, role) : staffSalary(role, s.rating, state)) * 1.03);
   s.endYear = Math.max(s.endYear, year - 1) + years;
+  if (s.interim) s.interim = undefined;
   t.club.staffHistory.push({ year, role, name: s.name, rating: s.rating, salary: s.salary, event: '재계약', endYear: s.endYear });
   return s;
 }
@@ -460,6 +458,29 @@ export function renewStaff(state, teamId, role, years = 2) {
 function staffYearEnd(state, t, year) {
   const c = t.club;
   const ai = t.id !== state.userTeamId;
+  if (state.people) {
+    // v0.6: 계약 만료 → 사용자는 1년 자동 재계약(교체는 직접), AI는 재계약 또는 시장에서 더 나은 지도자
+    for (const s of c.staff.slice()) {
+      if (s.endYear >= year) continue;
+      const person = state.people[s.id];
+      if (!ai || !person) { renewStaff(state, t.id, s.role, 1); continue; }
+      const budget = (budgetOf(t, year)?.coaching ?? staffPayroll(t)) - (staffPayroll(t) - s.salary);
+      const keep = { id: s.id, rating: roleRating(person, s.role), salary: roundMoney(askSalary(state, person, s.role) * 1.03) };
+      const pool = [...marketFor(state, t, s.role, { limit: 5 }), keep];
+      const best = pool.filter(x => x.salary <= budget * 1.02).sort((a, b) => (b.rating - b.salary / roleBase(state, s.role) * 4) - (a.rating - a.salary / roleBase(state, s.role) * 4))[0];
+      if (!best || best.id === s.id || person.age >= 66) { if (person.age < 66) renewStaff(state, t.id, s.role, 1 + Math.floor(h01(t.id, s.role, year) * 2)); else { c.staff = c.staff.filter(x => x !== s); person.status = 'free'; person.teamId = null; person.role = null; person.since = year; person.career.push({ year, teamId: t.id, role: s.role, event: '계약 만료' }); } }
+      else {
+        c.staffHistory.push({ year, role: s.role, name: s.name, rating: s.rating, salary: s.salary, event: '계약 만료' });
+        c.staff = c.staff.filter(x => x !== s);
+        person.career.push({ year, teamId: t.id, role: s.role, event: '계약 만료' });
+        person.status = 'free'; person.teamId = null; person.role = null; person.since = year;
+        hirePerson(state, t.id, s.role, best.id, { skipBudget: true });
+      }
+    }
+    if (ai) aiFillVacancies(state, t);
+    syncStaffEffects(t);
+    return;
+  }
   for (const s of c.staff.slice()) {
     if (s.endYear >= year) continue;
     if (!ai) { renewStaff(state, t.id, s.role, 1); continue; }
